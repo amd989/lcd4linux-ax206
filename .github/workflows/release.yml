@@ -73,7 +73,9 @@ jobs:
           # creates it. Splitting that override into -arch and -indep is the
           # real fix; until then the build runs exactly as before and the
           # extra copies are removed here.
-          rm -fv output/*_all.deb
+          # output/ was created inside the build container, which runs as
+          # root, so the runner user cannot unlink files in it without sudo.
+          sudo rm -fv output/*_all.deb
 
       - name: Upload .deb artifact
         uses: actions/upload-artifact@v4
@@ -141,7 +143,9 @@ jobs:
           # BuildArch: noarch, so each arm produces its own copy under the
           # same name. There is no rpmbuild flag to leave a noarch
           # subpackage out, so the extra copies are removed here instead.
-          rm -fv output/*.noarch.rpm
+          # output/ was created inside the build container, which runs as
+          # root, so the runner user cannot unlink files in it without sudo.
+          sudo rm -fv output/*.noarch.rpm
 
       - name: Upload .rpm artifact
         uses: actions/upload-artifact@v4
