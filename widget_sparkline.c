@@ -443,8 +443,8 @@ static void spark_dash_lengths(int thickness, int stroke, double *dash_on, doubl
         *dash_gap = 6.0 * scale;
     } else {
         /* Longer gaps than dashes so thick gdImageLine caps do not bridge gaps (looks solid). */
-        *dash_on = 14.0 * scale;
-        *dash_gap = 14.0 * scale;
+        *dash_on = 7.0 * scale;
+        *dash_gap = 6.0 * scale;
     }
 }
 
