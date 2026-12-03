@@ -88,7 +88,9 @@ namespace ThemeEditor.Rendering
                 var value = parser.ParseList();
                 return value;
             }
-            catch (FormatException)
+            // The preview runs on the UI thread while the user types, so any
+            // evaluation failure must degrade to an empty preview, never crash.
+            catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 return PreviewValue.Empty;
             }
@@ -350,7 +352,8 @@ namespace ThemeEditor.Rendering
                     {
                         "*" => (a, b) => a * b,
                         "/" => (a, b) => b == 0 ? 0 : a / b,
-                        _ => (a, b) => b == 0 ? 0 : (int)a % (int)b,
+                        // evaluator.c uses fmod(); C#'s double % has the same semantics.
+                        _ => (a, b) => b == 0 ? 0 : a % b,
                     });
                 }
                 return l;

@@ -163,9 +163,10 @@ cmd_apply() {
         fi
     fi
 
-    # Install new config
+    # Install new config. lcd4linux refuses to start when its config is
+    # readable by group or others, so it must be 0600 and owned by root.
     mkdir -p "$CONFIG_DIR"
-    cp "$conf" "$CONFIG_FILE"
+    install -m 0600 -o root -g "$(id -gn root)" "$conf" "$CONFIG_FILE"
     echo "$theme_name" > "$MARKER_FILE"
     echo "Applied theme: $theme_name"
 

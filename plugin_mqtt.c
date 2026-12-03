@@ -361,14 +361,25 @@ static void my_mqtt_topic(RESULT * result, RESULT * arg1)
 }
 
 
+/* Milliseconds since the last message on this topic arrived, or -1 if none has. */
 static void my_mqtt_age(RESULT * result, RESULT * arg1)
 {
     char *topic = R2S(arg1);
-    double age;
+    struct timeval now;
+    double age = -1.0;
+    int i;
 
-    mqtt_sync(topic);
+    gettimeofday(&now, NULL);
 
-    age = (double) hash_age(&MQTT, topic);
+    mutex_lock(mqtt_mutex);
+    for (i = 0; i < mqtt_shm->count; i++) {
+        if (mqtt_shm->slots[i].active && strcmp(mqtt_shm->slots[i].topic, topic) == 0) {
+            age = (double) (now.tv_sec - mqtt_shm->slots[i].tv_sec) * 1000.0 +
+                (double) (now.tv_usec - mqtt_shm->slots[i].tv_usec) / 1000.0;
+            break;
+        }
+    }
+    mutex_unlock(mqtt_mutex);
 
     SetResult(&result, R_NUMBER, &age);
 }

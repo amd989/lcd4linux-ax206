@@ -20,6 +20,11 @@ namespace ThemeEditor.Tests
         [InlineData("'abc' eq 'abc'", "1")]
         [InlineData("strftime('%H:%M', time())", "16:05")]
         [InlineData("\"'quoted'\"", "quoted")]
+        [InlineData("7 % 3", "1")]
+        [InlineData("7.5 % 2", "1.5")]
+        [InlineData("-7 % 3", "-1")]
+        [InlineData("5 % 0.5", "0")]
+        [InlineData("5 % 0", "0")]
         public void EvaluatesPureExpressions(string expression, string expected) =>
             Assert.Equal(expected, Eval().Evaluate(expression).AsString());
 

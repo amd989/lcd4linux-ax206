@@ -80,27 +80,83 @@ namespace ThemeEditor.Models
         public bool HasBom { get; }
         public List<LayoutPlacement> Placements { get; } = new();
 
+        /// <summary>
+        /// Encoding the file was read with: UTF-8 when its bytes are valid UTF-8,
+        /// otherwise Latin-1 (lcd4linux itself just passes bytes through, and older
+        /// themes use Latin-1 for characters such as the degree sign).
+        /// </summary>
+        public Encoding Encoding { get; private set; } = StrictUtf8;
+
+        private static readonly Encoding StrictUtf8 = new UTF8Encoding(false, throwOnInvalidBytes: true);
+        private static readonly Encoding StrictLatin1 =
+            Encoding.GetEncoding("iso-8859-1", EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
+
         public static Theme Load(string filePath)
         {
             var bytes = File.ReadAllBytes(filePath);
             bool bom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
-            var text = new UTF8Encoding(false).GetString(bytes, bom ? 3 : 0, bytes.Length - (bom ? 3 : 0));
-            return new Theme(ConfigDocument.Parse(text), filePath, FindWorkspaceRoot(filePath), bom);
+            int offset = bom ? 3 : 0;
+
+            Encoding encoding = StrictUtf8;
+            string text;
+            try
+            {
+                text = StrictUtf8.GetString(bytes, offset, bytes.Length - offset);
+            }
+            catch (DecoderFallbackException) when (!bom)
+            {
+                // Every byte is a valid Latin-1 character, so this never fails and
+                // encoding back gives the original bytes.
+                encoding = StrictLatin1;
+                text = StrictLatin1.GetString(bytes);
+            }
+
+            return new Theme(ConfigDocument.Parse(text), filePath, FindWorkspaceRoot(filePath), bom) { Encoding = encoding };
         }
 
         public static Theme FromText(string text, string workspaceRoot) =>
             new(ConfigDocument.Parse(text), null, workspaceRoot, false);
 
+        /// <summary>
+        /// Saves atomically. When <paramref name="filePath"/> is a symlink (such as
+        /// /etc/lcd4linux.conf pointing into themes/) the link's target is written,
+        /// and on Unix the file keeps its permission bits, since lcd4linux refuses a
+        /// config that group or others can read.
+        /// </summary>
         public void Save(string filePath)
         {
+            // Throws EncoderFallbackException for a character a Latin-1 file can't hold,
+            // rather than silently writing '?'.
             var bytes = new UTF8Encoding(HasBom).GetPreamble()
-                .Concat(new UTF8Encoding(false).GetBytes(Document.ToText()))
+                .Concat(Encoding.GetBytes(Document.ToText()))
                 .ToArray();
-            // Write to a temp file first so a failed write never truncates the theme.
-            var temp = filePath + ".tmp";
-            File.WriteAllBytes(temp, bytes);
-            File.Move(temp, filePath, overwrite: true);
+
+            var target = ResolveFinalTarget(filePath);
+
+            // Write to a temp file next to the target so the final move is an
+            // atomic rename and a failed write never truncates the theme.
+            var temp = Path.Combine(Path.GetDirectoryName(target) ?? ".",
+                "." + Path.GetFileName(target) + "." + Path.GetRandomFileName() + ".tmp");
+            try
+            {
+                File.WriteAllBytes(temp, bytes);
+                if (!OperatingSystem.IsWindows() && File.Exists(target))
+                    File.SetUnixFileMode(temp, File.GetUnixFileMode(target));
+                File.Move(temp, target, overwrite: true);
+            }
+            catch
+            {
+                try { File.Delete(temp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                throw;
+            }
             FilePath = filePath;
+        }
+
+        private static string ResolveFinalTarget(string path)
+        {
+            var info = new FileInfo(path);
+            if (!info.Exists || info.LinkTarget == null) return path;
+            return info.ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? path;
         }
 
         /// <summary>
