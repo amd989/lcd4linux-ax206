@@ -237,10 +237,10 @@
         <Border DockPanel.Dock="Bottom" Background="#202028" BorderBrush="#3A3A48" BorderThickness="0,1,0,0" Padding="10,3">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" Margin="16,0,0,0" IsEnabled="{Binding HasTheme}">
-                    <Slider Minimum="0.5" Maximum="6" Value="{Binding Zoom}" Width="110" TickFrequency="0.25" IsSnapToTickEnabled="True"
-                            VerticalAlignment="Center" Margin="0,-10" ToolTip.Tip="Zoom (Ctrl + mouse wheel)" />
+                    <Slider Minimum="0.5" Maximum="8" Value="{Binding Zoom}" Width="110" TickFrequency="0.25" IsSnapToTickEnabled="True"
+                            VerticalAlignment="Center" Margin="0,-10" ToolTip.Tip="Zoom: Ctrl + mouse wheel, Ctrl + plus or minus, Ctrl + 1 for 100%" />
                     <TextBlock Text="{Binding Zoom, StringFormat={}{0:P0}}" Width="40" Foreground="#C0C0D0" FontSize="11" VerticalAlignment="Center" />
-                    <Button Content="Fit" Click="Fit_Click" FontSize="11" Padding="8,1" ToolTip.Tip="Fit the display in the window" />
+                    <Button Content="Fit" Click="Fit_Click" FontSize="11" Padding="8,1" ToolTip.Tip="Fit the display in the window (Ctrl + 0)" />
                 </StackPanel>
                 <TextBlock DockPanel.Dock="Right" Text="{Binding PointerText}" Foreground="#9090A8" FontSize="11" FontFamily="Consolas,Menlo,monospace" VerticalAlignment="Center" />
                 <TextBlock DockPanel.Dock="Right" Text="{Binding DisplaySizeText}" Foreground="#9090A8" FontSize="11" Margin="0,0,24,0" VerticalAlignment="Center" />
@@ -428,8 +428,13 @@
             </DockPanel>
         </Border>
 
-        <!-- Canvas -->
-        <Border Background="#141418">
+        <!-- Canvas: pointer events are handled for the whole area, so clicks and
+             marquees can start in the margin around the display. -->
+        <Border Name="CanvasArea" Background="#141418"
+                PointerPressed="Canvas_PointerPressed"
+                PointerMoved="Canvas_PointerMoved"
+                PointerReleased="Canvas_PointerReleased"
+                PointerExited="Canvas_PointerExited">
             <Panel>
                 <TextBlock Text="Open a theme to start editing" Foreground="#505060" FontSize="16"
                            HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasTheme}" />
@@ -441,12 +446,7 @@
                         </LayoutTransformControl.LayoutTransform>
 
                         <Panel Name="DisplaySurface" Width="{Binding DisplayWidth}" Height="{Binding DisplayHeight}"
-                               Background="Transparent" Focusable="True"
-                               PointerPressed="Canvas_PointerPressed"
-                               PointerMoved="Canvas_PointerMoved"
-                               PointerReleased="Canvas_PointerReleased"
-                               PointerExited="Canvas_PointerExited"
-                               PointerWheelChanged="Canvas_PointerWheelChanged">
+                               Background="Transparent" Focusable="True">
                             <Image Source="{Binding DisplayImage}" Stretch="None"
                                    HorizontalAlignment="Left" VerticalAlignment="Top"
                                    RenderOptions.BitmapInterpolationMode="None" IsHitTestVisible="False" />
@@ -504,10 +504,28 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
 
-                            <Canvas Name="GuideLayer" IsHitTestVisible="False" />
+                            <!-- Snap guides and the marquee, both from CanvasInteraction -->
+                            <ItemsControl ItemsSource="{Binding Interaction.Guides}" IsHitTestVisible="False">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <Canvas />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:GuideLine">
+                                        <Line StartPoint="{Binding Start}" EndPoint="{Binding End}" Stroke="#FF40C0"
+                                              StrokeThickness="{Binding #Root.((vm:MainWindowViewModel)DataContext).HairlineThickness}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                             <Canvas IsHitTestVisible="False">
-                                <Rectangle Name="SelectionBox" Fill="#300080FF" Stroke="#40C0FF" StrokeThickness="1"
-                                           StrokeDashArray="2,2" IsVisible="False" />
+                                <Rectangle Fill="#300080FF" Stroke="#40C0FF" StrokeDashArray="2,2"
+                                           StrokeThickness="{Binding HairlineThickness}"
+                                           IsVisible="{Binding Interaction.IsMarqueeVisible}"
+                                           Canvas.Left="{Binding Interaction.Marquee.X}"
+                                           Canvas.Top="{Binding Interaction.Marquee.Y}"
+                                           Width="{Binding Interaction.Marquee.Width}"
+                                           Height="{Binding Interaction.Marquee.Height}" />
                             </Canvas>
                         </Panel>
                     </LayoutTransformControl>

@@ -28,7 +28,7 @@ namespace ThemeEditor.ViewModels
         public ObservableCollection<PlacementViewModel> Items { get; }
     }
 
-    public partial class MainWindowViewModel : ViewModelBase
+    public partial class MainWindowViewModel : ObservableObject
     {
         private readonly ThemeRenderer _renderer = new();
         private readonly Dictionary<ConfigSection, WidgetViewModel> _widgetViewModels = new();
@@ -50,9 +50,14 @@ namespace ThemeEditor.ViewModels
             // Keeps clock widgets current; cached renders make this cheap.
             _clock = new DispatcherTimer(TimeSpan.FromSeconds(20), DispatcherPriority.Background, (_, _) => QueueRender());
             _clock.Start();
+
+            Interaction = new CanvasInteraction(this);
         }
 
         public UndoRedoManager UndoManager { get; } = new();
+
+        /// <summary>Mouse gestures on the display.</summary>
+        public CanvasInteraction Interaction { get; }
 
         /// <summary>Layout entries drawn on the canvas, in layout order.</summary>
         public ObservableCollection<PlacementViewModel> Items { get; } = new();
@@ -107,14 +112,39 @@ namespace ThemeEditor.ViewModels
 
         public string DisplaySizeText => HasTheme ? $"{DisplayWidth} x {DisplayHeight} ({DisplaySizeSource})" : string.Empty;
 
+        /// <summary>Zoom steps for the keyboard, the mouse wheel and Fit.</summary>
+        public static readonly double[] ZoomLevels = { 0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 8 };
+        public static double MinZoom => ZoomLevels[0];
+        public static double MaxZoom => ZoomLevels[^1];
+
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(HandleSize))]
         [NotifyPropertyChangedFor(nameof(HandleOffset))]
+        [NotifyPropertyChangedFor(nameof(HairlineThickness))]
         private double _zoom = 1.0;
 
         /// <summary>Resize handles keep roughly the same size on screen at any zoom.</summary>
         public double HandleSize => Math.Max(2, 9 / Zoom);
         public Thickness HandleOffset => new(-HandleSize / 2);
+
+        /// <summary>One screen pixel, for guides and the marquee.</summary>
+        public double HairlineThickness => 1 / Zoom;
+
+        [RelayCommand]
+        public void ZoomIn() => Zoom = ZoomLevels.FirstOrDefault(z => z > Zoom + 1e-6, MaxZoom);
+
+        [RelayCommand]
+        public void ZoomOut() => Zoom = ZoomLevels.LastOrDefault(z => z < Zoom - 1e-6, MinZoom);
+
+        [RelayCommand]
+        public void ZoomActual() => Zoom = 1;
+
+        /// <summary>The largest zoom step at which the whole display fits in the viewport.</summary>
+        public void ZoomToFit(double viewportWidth, double viewportHeight)
+        {
+            double fit = Math.Min(viewportWidth / DisplayWidth, viewportHeight / DisplayHeight);
+            Zoom = ZoomLevels.LastOrDefault(z => z <= fit + 1e-6, MinZoom);
+        }
 
         /// <summary>Level (0..100) used for every live reading in the preview.</summary>
         [ObservableProperty] private double _sampleLevel = 65;
@@ -346,11 +376,24 @@ namespace ThemeEditor.ViewModels
 
         public void SelectAll()
         {
-            _syncingSelection = true;
-            foreach (var i in Items) i.IsSelected = i.IsHitTestable;
-            _syncingSelection = false;
+            SelectWhere(_ => true);
             SelectedItem = Items.LastOrDefault(i => i.IsSelected);
+        }
+
+        /// <summary>Selects exactly the selectable items that match, keeping the current item when it still does.</summary>
+        public void SelectWhere(Func<PlacementViewModel, bool> predicate)
+        {
+            _syncingSelection = true;
+            foreach (var i in Items) i.IsSelected = i.IsHitTestable && predicate(i);
+            _syncingSelection = false;
             OnSelectionChanged();
+        }
+
+        /// <summary>Ctrl or Shift click: adds or removes one item.</summary>
+        public void ToggleSelection(PlacementViewModel item)
+        {
+            item.IsSelected = !item.IsSelected;
+            SelectedItem = item.IsSelected ? item : SelectedItems.LastOrDefault();
         }
 
         [RelayCommand(CanExecute = nameof(CanUndo))]

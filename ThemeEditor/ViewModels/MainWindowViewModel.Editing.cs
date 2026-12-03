@@ -32,6 +32,12 @@ namespace ThemeEditor.ViewModels
                 UndoManager.Push(new MoveWidgetsAction(this, new List<PlacementMove> { new(item, oldRow, oldCol, item.Row, item.Col) }));
         }
 
+        /// <summary>Records moves that already happened (a finished drag) as one undo step.</summary>
+        public void RecordMoves(List<PlacementMove> moves)
+        {
+            if (moves.Count > 0) UndoManager.Push(new MoveWidgetsAction(this, moves));
+        }
+
         /// <summary>Moves the selection by a pixel offset as one undo step.</summary>
         public void Nudge(int dRow, int dCol) => MoveSelectionBy(SelectedItems.Where(i => !i.IsLocked).Select(i => (i, dRow, dCol)).ToList(), nudge: true);
 

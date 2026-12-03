@@ -93,7 +93,7 @@ namespace ThemeEditor.Tests
             vm.AlignCommand.Execute("Left");
             vm.DeleteSelection();
             Dispatcher.UIThread.RunJobs();
-            Assert.Empty(vm.Items.Where(i => i.IsHitTestable));
+            Assert.DoesNotContain(vm.Items, i => i.IsHitTestable);
 
             Assert.True(vm.IsDirty);
             UndoAll(vm);
@@ -132,6 +132,129 @@ namespace ThemeEditor.Tests
             Assert.True(vm.UndoManager.CanUndo);
             vm.UndoManager.Undo();
             Assert.Equal((startRow, startCol), (item.Row, item.Col));
+            window.Close();
+        }
+
+        [AvaloniaFact]
+        public void GesturesWorkWithoutTheWindow()
+        {
+            var vm = new MainWindowViewModel();
+            Assert.Null(vm.Load(_copy));
+            Dispatcher.UIThread.RunJobs();
+            var gauge = vm.Items.First(i => i.ClassName == "Gauge");
+            var interaction = vm.Interaction;
+
+            // Drag: one undo step, guides cleared on release.
+            int row = gauge.Row, col = gauge.Col;
+            interaction.PressItem(gauge, new Point(gauge.Left + 2, gauge.Top + 2), additive: false);
+            interaction.Move(new Point(gauge.Left + 2 + 17, gauge.Top + 2 + 3), KeyModifiers.Alt);
+            Assert.True(interaction.IsActive);
+            interaction.Release();
+            Assert.Equal((row + 3, col + 17), (gauge.Row, gauge.Col));
+            Assert.Empty(interaction.Guides);
+            vm.UndoManager.Undo();
+            Assert.Equal((row, col), (gauge.Row, gauge.Col));
+            Assert.False(vm.UndoManager.CanUndo);
+
+            // Marquee: selects what it touches, hides itself on release.
+            interaction.PressEmpty(new Point(gauge.Left - 1, gauge.Top - 1), additive: false);
+            interaction.Move(new Point(gauge.Left + 1, gauge.Top + 1), KeyModifiers.None);
+            Assert.True(interaction.IsMarqueeVisible);
+            Assert.True(gauge.IsSelected);
+            interaction.Release();
+            Assert.False(interaction.IsMarqueeVisible);
+            Assert.True(vm.SelectedItem!.IsSelected);
+
+            // Resize from the corner handle, Alt to skip snapping.
+            vm.SelectOnly(gauge);
+            Dispatcher.UIThread.RunJobs();
+            int w = gauge.Width, h = gauge.Height;
+            interaction.PressHandle(gauge, "SE", new Point(gauge.Left + w, gauge.Top + h));
+            interaction.Move(new Point(gauge.Left + w + 20, gauge.Top + h + 10), KeyModifiers.Alt);
+            interaction.Release();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal((w + 20, h + 10), (gauge.Width, gauge.Height));
+            UndoAll(vm);
+            Assert.Equal(_original, vm.Theme!.Document.ToText());
+        }
+
+        [AvaloniaFact]
+        public void ZoomStepsAndFit()
+        {
+            var vm = new MainWindowViewModel();
+            Assert.Null(vm.Load(_copy));
+
+            vm.Zoom = MainWindowViewModel.MinZoom;
+            vm.ZoomIn();
+            Assert.Equal(0.75, vm.Zoom);
+            vm.ZoomOut();
+            vm.ZoomOut();
+            Assert.Equal(MainWindowViewModel.MinZoom, vm.Zoom);
+            vm.Zoom = 1.1;
+            vm.ZoomIn();
+            Assert.Equal(1.25, vm.Zoom);
+            vm.Zoom = MainWindowViewModel.MaxZoom;
+            vm.ZoomIn();
+            Assert.Equal(MainWindowViewModel.MaxZoom, vm.Zoom);
+
+            vm.ZoomToFit(vm.DisplayWidth * 2.2, vm.DisplayHeight * 3);
+            Assert.Equal(2, vm.Zoom);
+            vm.ZoomToFit(10, 10);
+            Assert.Equal(MainWindowViewModel.MinZoom, vm.Zoom);
+        }
+
+        [AvaloniaFact]
+        public void CtrlWheelZoomsAroundThePointer()
+        {
+            var (window, vm) = Open();
+            var surface = window.GetVisualDescendants().OfType<Panel>().First(p => p.Name == "DisplaySurface");
+            var scroller = window.GetVisualDescendants().OfType<ScrollViewer>().First(s => s.Name == "CanvasScroller");
+
+            // Zoom in far enough that the display overflows the view, then aim off centre in the view.
+            vm.Zoom = 4;
+            Dispatcher.UIThread.RunJobs();
+            var aim = new Point(scroller.Bounds.Width / 2 + 120, scroller.Bounds.Height / 2 + 60);
+            var target = scroller.TranslatePoint(aim, surface)!.Value;
+            var onScreen = surface.TranslatePoint(target, window)!.Value;
+
+            window.MouseWheel(onScreen, new Vector(0, 1), RawInputModifiers.Control);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(5, vm.Zoom);
+            Assert.True(scroller.Offset.X > 0);
+            var after = surface.TranslatePoint(target, window)!.Value;
+            Assert.InRange(after.X - onScreen.X, -2, 2);
+            Assert.InRange(after.Y - onScreen.Y, -2, 2);
+            window.Close();
+        }
+
+        [AvaloniaFact]
+        public void MarginAroundTheDisplayTakesClicksAndZoom()
+        {
+            var (window, vm) = Open();
+            var surface = window.GetVisualDescendants().OfType<Panel>().First(p => p.Name == "DisplaySurface");
+            vm.Zoom = 0.5;
+            Dispatcher.UIThread.RunJobs();
+
+            // A marquee started in the margin, above and left of the display, selects what it crosses.
+            var margin = surface.TranslatePoint(new Point(-20 / vm.Zoom, -20 / vm.Zoom), window)!.Value;
+            var item = vm.Items.First(i => i.IsHitTestable);
+            var inside = surface.TranslatePoint(new Point(item.Left + 1, item.Top + 1), window)!.Value;
+            window.MouseDown(margin, MouseButton.Left);
+            window.MouseMove(inside);
+            window.MouseUp(inside, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(item.IsSelected);
+
+            // A plain click in the margin clears the selection.
+            window.MouseDown(margin, MouseButton.Left);
+            window.MouseUp(margin, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(vm.SelectedItems);
+
+            // Ctrl + wheel zooms there too, instead of scrolling.
+            window.MouseWheel(margin, new Vector(0, 1), RawInputModifiers.Control);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0.75, vm.Zoom);
             window.Close();
         }
 
