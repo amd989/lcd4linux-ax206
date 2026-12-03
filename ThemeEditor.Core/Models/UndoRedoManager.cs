@@ -26,7 +26,10 @@ namespace ThemeEditor.Models
         {
             if (IsUndoRedoing) return;
 
-            if (_undoStack.Count > 0 && _undoStack.Peek().TryMerge(action))
+            // Only merge at the tip of history. After an Undo the top of the undo
+            // stack is an older action; merging into it would leave stale redo
+            // entries that overwrite this edit when replayed.
+            if (_redoStack.Count == 0 && _undoStack.Count > 0 && _undoStack.Peek().TryMerge(action))
                 return;
 
             _undoStack.Push(action);
