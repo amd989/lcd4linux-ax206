@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The UI-free part of the editor: lossless config parsing and saving, the
+    theme model, the widget schema, snapping, undo, and the SkiaSharp renderer
+    that draws a theme the way lcd4linux does. The desktop app builds on it,
+    and so can anything else that edits or previews themes.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <RootNamespace>ThemeEditor</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ThemeEditor.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Same version Avalonia.Skia ships with, so the desktop app gets one copy. -->
+    <PackageReference Include="SkiaSharp" Version="2.88.9" />
+  </ItemGroup>
+</Project>

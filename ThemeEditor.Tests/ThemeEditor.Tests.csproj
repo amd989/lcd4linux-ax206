@@ -13,6 +13,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\ThemeEditor.Core\ThemeEditor.Core.csproj" />
     <ProjectReference Include="..\ThemeEditor\ThemeEditor.csproj" />
   </ItemGroup>
 </Project>
