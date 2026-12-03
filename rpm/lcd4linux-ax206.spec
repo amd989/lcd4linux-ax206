@@ -26,6 +26,7 @@ Requires:       gd
 Requires:       libvncserver
 Requires:       libX11
 Requires:       mosquitto
+Recommends:     alejandro-md-release
 
 %description
 LCD4Linux fork focused on AX206 USB LCD displays (AIDA64 3.5" USB displays)

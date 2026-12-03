@@ -21,6 +21,7 @@ Homepage: https://github.com/amd989/lcd4linux-ax206
 Package: lcd4linux-ax206
 Architecture: any
 Depends: ${shlibs:Depends}, ${misc:Depends}
+Recommends: alejandro-md-keyring
 Description: LCD display driver for AX206 USB displays
  LCD4Linux fork focused on AX206 USB LCD displays (AIDA64 3.5" USB displays)
  with support for DPF, VNC, and X11 drivers. Reads system data via plugins
