@@ -3,7 +3,7 @@
         x:Class="ThemeEditor.Views.AboutDialog"
         Title="About"
         Icon="/Assets/avalonia-logo.ico"
-        Width="360" Height="240"
+        Width="360" SizeToContent="Height"
         CanResize="False"
         WindowStartupLocation="CenterOwner"
         Background="#1B1B1F"
@@ -14,6 +14,11 @@
                    FontSize="18" FontWeight="Bold"
                    Foreground="#D0D0E0"
                    HorizontalAlignment="Center" />
+
+        <TextBlock Name="VersionText"
+                   FontSize="12" Foreground="#60C0C4"
+                   HorizontalAlignment="Center"
+                   ToolTip.Tip="Release version, or the commit a development build came from" />
 
         <TextBlock Text="A visual editor for LCD4Linux AX206 theme files."
                    FontSize="12" Foreground="#8888A0"

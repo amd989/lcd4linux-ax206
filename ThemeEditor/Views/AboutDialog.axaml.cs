@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using ThemeEditor.Models;
 
 namespace ThemeEditor.Views
 {
@@ -9,6 +10,7 @@ namespace ThemeEditor.Views
         public AboutDialog()
         {
             InitializeComponent();
+            VersionText.Text = AppVersion.Text;
         }
 
         private void GitHubLink_Click(object? sender, RoutedEventArgs e)
