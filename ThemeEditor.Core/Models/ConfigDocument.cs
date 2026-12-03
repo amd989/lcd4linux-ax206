@@ -32,6 +32,9 @@ namespace ThemeEditor.Models
 
         public string Text => Indent + Key + Separator + Value + Trailing;
 
+        /// <summary>The line's own terminator as read from the file, or null to use the document's default.</summary>
+        public string? Newline { get; internal set; }
+
         internal static ConfigLine Raw(string text, ConfigLineKind kind) =>
             new() { Kind = kind, Trailing = text };
     }
@@ -124,18 +127,33 @@ namespace ThemeEditor.Models
         public static ConfigDocument Parse(string text)
         {
             var doc = new ConfigDocument();
-            doc._newline = text.Contains("\r\n") ? "\r\n" : "\n";
+            int lf = 0, crlf = 0;
 
-            var raw = text.Split('\n');
-            doc._trailingNewline = raw.Length > 0 && raw[^1].Length == 0;
-            int count = doc._trailingNewline ? raw.Length - 1 : raw.Length;
-
-            for (int i = 0; i < count; i++)
+            // Lines end at '\n' only, like fgets() in cfg_read(); a lone '\r'
+            // stays part of the line. Every line keeps its own terminator, so a
+            // file with mixed LF and CRLF endings saves back byte for byte.
+            int start = 0;
+            while (start < text.Length)
             {
-                var lineText = raw[i];
-                if (lineText.EndsWith('\r')) lineText = lineText[..^1];
-                doc._lines.Add(ParseLine(lineText));
+                int end = text.IndexOf('\n', start);
+                if (end < 0)
+                {
+                    doc._lines.Add(ParseLine(text[start..]));
+                    break;
+                }
+
+                bool isCrlf = end > start && text[end - 1] == '\r';
+                if (isCrlf) crlf++; else lf++;
+
+                var line = ParseLine(text[start..(isCrlf ? end - 1 : end)]);
+                line.Newline = isCrlf ? "\r\n" : "\n";
+                doc._lines.Add(line);
+                start = end + 1;
             }
+
+            doc._trailingNewline = doc._lines.Count > 0 && doc._lines[^1].Newline != null;
+            // New lines use whichever ending the file uses most.
+            doc._newline = crlf > lf ? "\r\n" : "\n";
 
             doc.BuildTree();
             return doc;
@@ -146,10 +164,10 @@ namespace ThemeEditor.Models
             var sb = new StringBuilder();
             for (int i = 0; i < _lines.Count; i++)
             {
-                if (i > 0) sb.Append(_newline);
                 sb.Append(_lines[i].Text);
+                if (i < _lines.Count - 1 || _trailingNewline)
+                    sb.Append(_lines[i].Newline ?? _newline);
             }
-            if (_trailingNewline) sb.Append(_newline);
             return sb.ToString();
         }
 
@@ -437,7 +455,7 @@ namespace ThemeEditor.Models
 
         private static ConfigLine Clone(ConfigLine l) => new()
         {
-            Kind = l.Kind, Indent = l.Indent, Key = l.Key, Separator = l.Separator, Value = l.Value, Trailing = l.Trailing,
+            Kind = l.Kind, Indent = l.Indent, Key = l.Key, Separator = l.Separator, Value = l.Value, Trailing = l.Trailing, Newline = l.Newline,
         };
 
         private void OnChanged(bool structural) => Changed?.Invoke(this, new DocumentChangedEventArgs(structural));
