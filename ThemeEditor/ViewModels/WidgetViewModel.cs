@@ -88,6 +88,13 @@ namespace ThemeEditor.ViewModels
             if (kind == PropertyKind.Number && Value.Length > 0 && !IsNumber(Value)) kind = PropertyKind.Text;
             if (kind == PropertyKind.Boolean && Value is not ("0" or "1" or "")) kind = PropertyKind.Text;
             Kind = kind;
+
+            // A value the list doesn't know (an expression, or an alias such as align 'M')
+            // gets its own entry, so the dropdown still shows what the file says.
+            var current = ConfigDocument.Unquote(Value);
+            Options = Definition?.Options is { } defined && current.Length > 0 && !defined.Any(o => Matches(o, current))
+                ? defined.Append(new ChoiceOption(current, current)).ToArray()
+                : Definition?.Options;
         }
 
         public ConfigEntry Entry { get; }
@@ -134,21 +141,25 @@ namespace ThemeEditor.ViewModels
         public bool IsFile => Kind is PropertyKind.Font or PropertyKind.ImageFile;
         public bool IsStandard => Kind is PropertyKind.Text;
         public bool CanRemove => !IsClass;
-        public string[]? Options => Definition?.Options;
+        /// <summary>Choices for the dropdown: labels on screen, values in the file.</summary>
+        public ChoiceOption[]? Options { get; }
 
-        public string? SelectedOption
+        public ChoiceOption? SelectedOption
         {
             get
             {
                 var v = ConfigDocument.Unquote(Value);
-                return Options?.FirstOrDefault(o => o.Equals(v, StringComparison.OrdinalIgnoreCase)) ?? v;
+                return Options?.FirstOrDefault(o => Matches(o, v));
             }
             set
             {
-                if (value == null || value.Equals(ConfigDocument.Unquote(Value), StringComparison.OrdinalIgnoreCase)) return;
-                Value = $"'{value}'";
+                if (value == null || Matches(value, ConfigDocument.Unquote(Value))) return;
+                Value = $"'{value.Value}'";
             }
         }
+
+        private static bool Matches(ChoiceOption option, string value) =>
+            option.Value.Equals(value, StringComparison.OrdinalIgnoreCase);
 
         public bool BooleanValue
         {

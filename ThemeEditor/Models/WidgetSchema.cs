@@ -18,7 +18,13 @@ namespace ThemeEditor.Models
     }
 
     /// <param name="Default">Value lcd4linux uses when the key is missing, as written in a config (null when there is none).</param>
-    public sealed record PropertyDefinition(string Key, PropertyKind Kind, string? Default, string Description, string[]? Options = null);
+    public sealed record PropertyDefinition(string Key, PropertyKind Kind, string? Default, string Description, ChoiceOption[]? Options = null);
+
+    /// <summary>One entry of a choice list: the value written to the config and the label shown for it.</summary>
+    public sealed record ChoiceOption(string Value, string Label)
+    {
+        public override string ToString() => Label;
+    }
 
     /// <summary>
     /// The properties each widget class reads, with the defaults from the
@@ -26,7 +32,11 @@ namespace ThemeEditor.Models
     /// </summary>
     public static class WidgetSchema
     {
-        private static readonly string[] BarDirections = { "E", "W", "N", "S" };
+        private static ChoiceOption[] Choices(params (string Value, string Label)[] options) =>
+            options.Select(o => new ChoiceOption(o.Value, o.Label)).ToArray();
+
+        private static readonly ChoiceOption[] BarDirections =
+            Choices(("E", "East"), ("W", "West"), ("N", "North"), ("S", "South"));
 
         private static readonly PropertyDefinition[] Common =
         {
@@ -48,7 +58,7 @@ namespace ThemeEditor.Models
                 new("background", PropertyKind.Color, null, "Fill behind the text. Pure black (000000) is treated as no fill."),
                 new("width", PropertyKind.Number, "0", "Box width in pixels. Needs height too."),
                 new("height", PropertyKind.Number, "0", "Box height in pixels. Needs width too."),
-                new("align", PropertyKind.Choice, "'C'", "Horizontal alignment inside the box.", new[] { "L", "C", "R" }),
+                new("align", PropertyKind.Choice, "'C'", "Horizontal alignment inside the box.", Choices(("L", "Left"), ("C", "Center"), ("R", "Right"))),
                 new("debugborder", PropertyKind.Color, "'000000'", "Draws the box outline in this color; black means off."),
             },
             ["Image"] = new PropertyDefinition[]
@@ -65,8 +75,8 @@ namespace ThemeEditor.Models
                 new("max", PropertyKind.Number, null, "Value at the full end. Auto-scales when missing."),
                 new("length", PropertyKind.Number, null, "Size along the direction of travel, in pixels."),
                 new("width", PropertyKind.Number, null, "Thickness across the direction of travel, in pixels."),
-                new("direction", PropertyKind.Choice, "'E'", "Direction the bar grows: E, W, N or S.", BarDirections),
-                new("style", PropertyKind.Choice, "'0'", "0 for a solid bar, H for a hollow outline.", new[] { "0", "H" }),
+                new("direction", PropertyKind.Choice, "'E'", "Direction the bar grows.", BarDirections),
+                new("style", PropertyKind.Choice, "'0'", "Solid bar or hollow outline.", Choices(("0", "Solid"), ("H", "Hollow"))),
                 new("color", PropertyKind.Color, "'00ff00'", "Bar color."),
                 new("background", PropertyKind.Color, "'404040'", "Color of the unfilled part."),
                 new("valuelow", PropertyKind.Number, null, "Below this value the bar uses colorlow."),
@@ -84,7 +94,7 @@ namespace ThemeEditor.Models
                 new("start", PropertyKind.Number, "135", "Start angle in degrees."),
                 new("sweep", PropertyKind.Number, "270", "Length of the arc in degrees."),
                 new("thickness", PropertyKind.Number, "0", "Ring thickness in pixels; 0 draws a filled pie."),
-                new("direction", PropertyKind.Choice, "'CW'", "Fill direction of the arc.", new[] { "CW", "CCW" }),
+                new("direction", PropertyKind.Choice, "'CW'", "Fill direction of the arc.", Choices(("CW", "Clockwise"), ("CCW", "Counterclockwise"))),
                 new("reverse", PropertyKind.Boolean, "0", "Fill the remaining part instead of the value."),
                 new("color", PropertyKind.Color, "'00ff00'", "Arc color for the value."),
                 new("background", PropertyKind.Color, "'333333'", "Color of the rest of the arc."),
@@ -104,7 +114,7 @@ namespace ThemeEditor.Models
                 new("color", PropertyKind.Color, "'00ff00'", "Line color."),
                 new("background", PropertyKind.Color, "'000000'", "Background color."),
                 new("thickness", PropertyKind.Number, "1", "Line thickness in pixels."),
-                new("stroke", PropertyKind.Choice, "'solid'", "Line style.", new[] { "solid", "dashed", "dotted" }),
+                new("stroke", PropertyKind.Choice, "'solid'", "Line style.", Choices(("solid", "Solid"), ("dashed", "Dashed"), ("dotted", "Dotted"))),
                 new("smooth", PropertyKind.Boolean, "0", "Draw a smooth curve through the samples."),
                 new("smoothsteps", PropertyKind.Number, "24", "Curve segments between samples when smooth is on."),
                 new("valueblur", PropertyKind.Number, "0", "Smoothing passes over the values."),
@@ -120,7 +130,9 @@ namespace ThemeEditor.Models
         public static readonly string[] CreatableClasses = { "Truetype", "Image", "GraphicBar", "Gauge", "Sparkline" };
 
         public static readonly PropertyDefinition ClassProperty =
-            new("class", PropertyKind.Class, null, "Widget type.", new[] { "Truetype", "Image", "GraphicBar", "Gauge", "Sparkline", "Text", "Bar", "Icon", "Timer", "Keypad", "GPO" });
+            new("class", PropertyKind.Class, null, "Widget type.",
+                new[] { "Truetype", "Image", "GraphicBar", "Gauge", "Sparkline", "Text", "Bar", "Icon", "Timer", "Keypad", "GPO" }
+                    .Select(c => new ChoiceOption(c, c)).ToArray());
 
         /// <summary>All properties a class reads, in a sensible editing order.</summary>
         public static IReadOnlyList<PropertyDefinition> For(string className)

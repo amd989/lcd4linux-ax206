@@ -266,6 +266,31 @@ namespace ThemeEditor.Tests
         }
 
         [AvaloniaFact]
+        public void ChoicesShowLabelsAndSaveValues()
+        {
+            var (window, vm) = Open();
+            vm.SelectOnly(vm.Items.First(i => i.ClassName == "Truetype"));
+            Dispatcher.UIThread.RunJobs();
+            var align = vm.SelectedWidget!.Properties.First(p => p.Key == "align");
+            Assert.Equal(new[] { "Left", "Center", "Right" }, align.Options!.Select(o => o.Label));
+            Assert.Equal("Center", align.SelectedOption!.Label);
+
+            // Picking a label writes its code to the file.
+            align.SelectedOption = align.Options!.First(o => o.Label == "Right");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("'R'", align.Value);
+            Assert.Contains("align 'R'", vm.Theme!.Document.ToText());
+
+            // And the dropdown shows the label, not the code.
+            var combo = window.GetVisualDescendants().OfType<ComboBox>().First(c => ReferenceEquals(c.DataContext, align) && c.IsVisible);
+            Assert.Equal("Right", combo.SelectionBoxItem?.ToString());
+
+            UndoAll(vm);
+            Assert.Equal(_original, vm.Theme.Document.ToText());
+            window.Close();
+        }
+
+        [AvaloniaFact]
         public void PropertiesPanelShowsTheSelection()
         {
             var (window, vm) = Open();
