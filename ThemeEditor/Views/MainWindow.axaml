@@ -231,6 +231,9 @@
                     </StackPanel>
                 </StackPanel>
 
+                <!-- Docked first, so it sits at the far right and stays enabled without a theme. -->
+                <Button DockPanel.Dock="Right" Classes="toolbar" Content="About" Click="About_Click" Margin="12,0,0,0"
+                        ToolTip.Tip="Version and credits" />
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="7" IsEnabled="{Binding HasTheme}">
                     <TextBlock Classes="toolbar-label" Text="Sample" />
                     <Slider Minimum="0" Maximum="100" Value="{Binding SampleLevel}" Width="90"

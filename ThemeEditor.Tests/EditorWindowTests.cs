@@ -266,6 +266,18 @@ namespace ThemeEditor.Tests
         }
 
         [AvaloniaFact]
+        public void AboutIsAvailableBeforeAThemeIsOpen()
+        {
+            var window = new MainWindow { DataContext = new MainWindowViewModel(), Width = 1400, Height = 900 };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var about = window.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "About");
+            Assert.True(about.IsEffectivelyVisible);
+            Assert.True(about.IsEffectivelyEnabled);
+            window.Close();
+        }
+
+        [AvaloniaFact]
         public void ChoicesShowLabelsAndSaveValues()
         {
             var (window, vm) = Open();
