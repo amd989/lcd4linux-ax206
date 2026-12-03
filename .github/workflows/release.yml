@@ -163,7 +163,9 @@ jobs:
           - os: ubuntu-latest
             rid: linux-arm64
             archive_ext: tar.gz
-          - os: macos-14
+          # macos-14 is retired. The Apple silicon runner cross-publishes the
+          # Intel build, the same way ubuntu-latest builds linux-arm64.
+          - os: macos-latest
             rid: osx-x64
             archive_ext: tar.gz
           - os: macos-latest
