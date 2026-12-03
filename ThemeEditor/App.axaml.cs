@@ -1,7 +1,7 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Data.Core;
 using Avalonia.Data.Core.Plugins;
+using System.IO;
 using System.Linq;
 using Avalonia.Markup.Xaml;
 using ThemeEditor.ViewModels;
@@ -23,10 +23,16 @@ public partial class App : Application
             // Avoid duplicate validations from both Avalonia and the CommunityToolkit. 
             // More info: https://docs.avaloniaui.net/docs/guides/development-guides/data-validation#manage-validationplugins
             DisableAvaloniaDataAnnotationValidation();
-            desktop.MainWindow = new MainWindow
+            var window = new MainWindow
             {
                 DataContext = new MainWindowViewModel(),
             };
+            desktop.MainWindow = window;
+
+            // "ThemeEditor path/to/theme.conf" opens the theme right away.
+            var file = desktop.Args?.FirstOrDefault(File.Exists);
+            if (file != null)
+                window.Opened += async (_, _) => await window.OpenPathAsync(Path.GetFullPath(file));
         }
 
         base.OnFrameworkInitializationCompleted();

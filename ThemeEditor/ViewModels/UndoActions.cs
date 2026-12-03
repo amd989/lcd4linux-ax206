@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using ThemeEditor.Models;
 
 namespace ThemeEditor.ViewModels
@@ -19,6 +21,7 @@ namespace ThemeEditor.ViewModels
         public void Undo() => _property.Value = _oldValue;
         public void Redo() => _property.Value = _newValue;
 
+        /// <summary>Typing into one field produces a single undo step.</summary>
         public bool TryMerge(IUndoableAction next)
         {
             if (next is PropertyChangeAction pca && pca._property == _property)
@@ -30,33 +33,50 @@ namespace ThemeEditor.ViewModels
         }
     }
 
+    public readonly record struct PlacementMove(PlacementViewModel Item, int OldRow, int OldCol, int NewRow, int NewCol);
+
     public class MoveWidgetsAction : IUndoableAction
     {
-        private readonly List<(WidgetViewModel Widget, int OldX, int OldY, int NewX, int NewY)> _moves;
+        private static readonly TimeSpan NudgeWindow = TimeSpan.FromSeconds(1.5);
 
-        public MoveWidgetsAction(List<(WidgetViewModel Widget, int OldX, int OldY, int NewX, int NewY)> moves)
+        private readonly MainWindowViewModel _owner;
+        private readonly List<PlacementMove> _moves;
+        private readonly bool _isNudge;
+        private DateTime _lastChange = DateTime.UtcNow;
+
+        public MoveWidgetsAction(MainWindowViewModel owner, List<PlacementMove> moves, bool isNudge = false)
         {
+            _owner = owner;
             _moves = moves;
+            _isNudge = isNudge;
         }
 
         public void Undo()
         {
-            foreach (var (widget, oldX, oldY, _, _) in _moves)
-            {
-                widget.X = oldX;
-                widget.Y = oldY;
-            }
+            foreach (var m in _moves) _owner.MoveTo(m.Item, m.OldRow, m.OldCol);
         }
 
         public void Redo()
         {
-            foreach (var (widget, _, _, newX, newY) in _moves)
-            {
-                widget.X = newX;
-                widget.Y = newY;
-            }
+            foreach (var m in _moves) _owner.MoveTo(m.Item, m.NewRow, m.NewCol);
         }
 
-        public bool TryMerge(IUndoableAction next) => false;
+        /// <summary>A run of arrow key nudges on the same selection becomes one undo step.</summary>
+        public bool TryMerge(IUndoableAction next)
+        {
+            if (!_isNudge || next is not MoveWidgetsAction other || !other._isNudge) return false;
+            if (DateTime.UtcNow - _lastChange > NudgeWindow) return false;
+            if (other._moves.Count != _moves.Count ||
+                !other._moves.Select(m => m.Item).ToHashSet().SetEquals(_moves.Select(m => m.Item)))
+                return false;
+
+            for (int i = 0; i < _moves.Count; i++)
+            {
+                var newer = other._moves.First(m => m.Item == _moves[i].Item);
+                _moves[i] = _moves[i] with { NewRow = newer.NewRow, NewCol = newer.NewCol };
+            }
+            _lastChange = DateTime.UtcNow;
+            return true;
+        }
     }
 }

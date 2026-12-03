@@ -1,262 +1,289 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
-using Avalonia.VisualTree;
 using ThemeEditor.ViewModels;
 
 namespace ThemeEditor.Views
 {
     public partial class MainWindow : Window
     {
-        private bool _isDraggingWidgets = false;
-        private bool _isDrawingSelection = false;
-        private Point _dragStartPoint;
-        private List<(WidgetViewModel Widget, int X, int Y)>? _dragStartPositions;
+        private static readonly FilePickerFileType ConfigFiles = new("lcd4linux config") { Patterns = new[] { "*.conf", "*.conf.sample" } };
+
+        private bool _isDragging;
+        private bool _isSelecting;
+        private bool _closeConfirmed;
+        private Point _dragStart;
+        private List<(PlacementViewModel Item, int Row, int Col)>? _dragOrigins;
 
         public MainWindow()
         {
             InitializeComponent();
-            AddHandler(KeyDownEvent, OnTunnelKeyDown, RoutingStrategies.Tunnel);
+            AddHandler(KeyDownEvent, OnPreviewKeyDown, RoutingStrategies.Tunnel);
+            Closing += OnClosing;
         }
 
-        private void OnTunnelKeyDown(object? sender, KeyEventArgs e)
+        private MainWindowViewModel? Vm => DataContext as MainWindowViewModel;
+
+        // ------------------------------------------------------------------
+        // Files
+        // ------------------------------------------------------------------
+
+        private async void Open_Click(object? sender, RoutedEventArgs e) => await OpenAsync();
+
+        private async void Save_Click(object? sender, RoutedEventArgs e) => await SaveAsync(saveAs: false);
+
+        private async void SaveAs_Click(object? sender, RoutedEventArgs e) => await SaveAsync(saveAs: true);
+
+        private async void About_Click(object? sender, RoutedEventArgs e) => await new AboutDialog().ShowDialog(this);
+
+        private async Task OpenAsync()
         {
-            if (!e.KeyModifiers.HasFlag(KeyModifiers.Control)) return;
+            if (Vm == null || !await ConfirmDiscardAsync()) return;
 
-            var vm = DataContext as MainWindowViewModel;
-            if (vm == null) return;
-
-            if (e.Key == Key.Z) { vm.UndoManager.Undo(); e.Handled = true; }
-            else if (e.Key == Key.Y) { vm.UndoManager.Redo(); e.Handled = true; }
-        }
-
-        private async void About_Click(object? sender, RoutedEventArgs e)
-        {
-            await new AboutDialog().ShowDialog(this);
-        }
-
-        private async void LoadTheme_Click(object sender, RoutedEventArgs e)
-        {
-            var topLevel = TopLevel.GetTopLevel(this);
-            if (topLevel == null) return;
-
-            var files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
-                Title = "Open LCD4Linux Config",
+                Title = "Open lcd4linux theme",
                 AllowMultiple = false,
-                FileTypeFilter = new[] { new FilePickerFileType("Config Files") { Patterns = new[] { "*.conf" } } }
+                FileTypeFilter = new[] { ConfigFiles, FilePickerFileTypes.All },
             });
+            if (files.Count == 0) return;
 
-            if (files.Count > 0)
+            var path = files[0].TryGetLocalPath();
+            if (path == null) return;
+            await OpenPathAsync(path);
+        }
+
+        public async Task OpenPathAsync(string path)
+        {
+            if (Vm == null) return;
+            var error = Vm.Load(path);
+            if (error != null) await Dialogs.ShowMessageAsync(this, "Open theme", error);
+            else FitToWindow();
+        }
+
+        /// <summary>Returns true when the file was written.</summary>
+        private async Task<bool> SaveAsync(bool saveAs)
+        {
+            if (Vm == null || !Vm.HasTheme) return false;
+
+            string? path = Vm.FilePath;
+            if (saveAs || path == null)
             {
-                var vm = (MainWindowViewModel)DataContext;
-                vm?.LoadConfig(files[0].Path.LocalPath);
+                var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+                {
+                    Title = "Save theme as",
+                    SuggestedFileName = Vm.FileName,
+                    DefaultExtension = "conf",
+                    FileTypeChoices = new[] { ConfigFiles },
+                    ShowOverwritePrompt = true,
+                });
+                path = file?.TryGetLocalPath();
+                if (path == null) return false;
+            }
+
+            var error = Vm.Save(path);
+            if (error != null)
+            {
+                await Dialogs.ShowMessageAsync(this, "Save theme", error);
+                return false;
+            }
+            return true;
+        }
+
+        /// <summary>Asks what to do with unsaved changes. Returns false when the user cancels.</summary>
+        private async Task<bool> ConfirmDiscardAsync()
+        {
+            if (Vm == null || !Vm.IsDirty) return true;
+            var choice = await Dialogs.AskAsync(this, "Unsaved changes",
+                $"Save changes to {Vm.FileName} before continuing?", "Save", "Don't save", "Cancel");
+            return choice switch
+            {
+                0 => await SaveAsync(saveAs: false),
+                1 => true,
+                _ => false,
+            };
+        }
+
+        private async void OnClosing(object? sender, WindowClosingEventArgs e)
+        {
+            if (_closeConfirmed || Vm == null || !Vm.IsDirty) return;
+            e.Cancel = true;
+            if (await ConfirmDiscardAsync())
+            {
+                _closeConfirmed = true;
+                Close();
             }
         }
 
-        private void Widget_Tapped(object sender, TappedEventArgs e)
+        // ------------------------------------------------------------------
+        // Keyboard
+        // ------------------------------------------------------------------
+
+        private async void OnPreviewKeyDown(object? sender, KeyEventArgs e)
         {
-            // Handled mostly by PointerPressed now to support multi-select.
-            // Keeping this empty to avoid conflicts if needed.
+            if (Vm == null) return;
+            bool ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
+            bool shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+
+            if (ctrl && e.Key == Key.S) { e.Handled = true; await SaveAsync(saveAs: shift); return; }
+            if (ctrl && e.Key == Key.O) { e.Handled = true; await OpenAsync(); return; }
+
+            // Everything below acts on the canvas, not on text fields in the property panel.
+            if (e.Source is TextBox || e.Source is NumericUpDown || FocusManager?.GetFocusedElement() is TextBox) return;
+
+            if (ctrl && e.Key == Key.A) { Vm.SelectAll(); e.Handled = true; return; }
+            if (e.Key == Key.Escape) { Vm.SelectOnly(null); e.Handled = true; return; }
+
+            int step = shift ? 10 : 1;
+            (int dRow, int dCol) = e.Key switch
+            {
+                Key.Up => (-step, 0),
+                Key.Down => (step, 0),
+                Key.Left => (0, -step),
+                Key.Right => (0, step),
+                _ => (0, 0),
+            };
+            if (dRow == 0 && dCol == 0 || !Vm.SelectedItems.Any()) return;
+            Vm.Nudge(dRow, dCol);
+            e.Handled = true;
         }
 
-        private void Canvas_PointerPressed(object sender, PointerPressedEventArgs e)
+        // ------------------------------------------------------------------
+        // Canvas mouse handling
+        // ------------------------------------------------------------------
+
+        private void Canvas_PointerPressed(object? sender, PointerPressedEventArgs e)
         {
-            var pointer = e.GetCurrentPoint(sender as Control);
-            if (!pointer.Properties.IsLeftButtonPressed) return;
+            if (Vm == null || sender is not Control surface) return;
+            var point = e.GetCurrentPoint(surface);
+            if (!point.Properties.IsLeftButtonPressed) return;
+            surface.Focus();
 
-            var vm = (MainWindowViewModel)DataContext;
-            if (vm == null) return;
-
-            // Take focus to handle arrow keys correctly after using Slider
-            (sender as Control)?.Focus();
-
-            if (e.Source is Control control && control.DataContext is WidgetViewModel widget)
+            bool additive = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+            if (e.Source is Control { DataContext: PlacementViewModel item })
             {
-                // Clicked on a widget
-                bool isMultiSelect = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Shift);
-                
-                if (!widget.IsSelected)
+                if (additive)
                 {
-                    if (!isMultiSelect)
-                    {
-                        foreach (var w in vm.Widgets) w.IsSelected = false;
-                    }
-                    widget.IsSelected = true;
+                    item.IsSelected = !item.IsSelected;
+                    Vm.SelectedItem = item.IsSelected ? item : Vm.SelectedItems.LastOrDefault();
                 }
-                else if (isMultiSelect)
+                else if (!item.IsSelected)
                 {
-                    // Deselect if already selected and holding modifier
-                    widget.IsSelected = false;
+                    Vm.SelectOnly(item);
+                }
+                else
+                {
+                    Vm.SelectedItem = item;
                 }
 
-                vm.SelectedWidget = widget.IsSelected ? widget : vm.Widgets.FirstOrDefault(w => w.IsSelected);
-
-                _isDraggingWidgets = true;
-                _dragStartPoint = pointer.Position;
-                _dragStartPositions = vm.Widgets
-                    .Where(w => w.IsSelected)
-                    .Select(w => (w, w.X, w.Y))
-                    .ToList();
-                e.Handled = true;
+                _isDragging = true;
+                _dragStart = point.Position;
+                _dragOrigins = Vm.SelectedItems.Where(i => !i.IsLocked).Select(i => (i, i.Row, i.Col)).ToList();
+                e.Pointer.Capture(surface);
             }
             else
             {
-                // Clicked on the canvas background -> start drawing selection
-                foreach (var w in vm.Widgets) w.IsSelected = false;
-                vm.SelectedWidget = null;
-                
-                _isDrawingSelection = true;
-                _dragStartPoint = pointer.Position;
-                
-                SelectionBox.IsVisible = true;
-                Canvas.SetLeft(SelectionBox, _dragStartPoint.X);
-                Canvas.SetTop(SelectionBox, _dragStartPoint.Y);
+                if (!additive) Vm.SelectOnly(null);
+                _isSelecting = true;
+                _dragStart = point.Position;
+                Canvas.SetLeft(SelectionBox, _dragStart.X);
+                Canvas.SetTop(SelectionBox, _dragStart.Y);
                 SelectionBox.Width = 0;
                 SelectionBox.Height = 0;
+                SelectionBox.IsVisible = true;
+                e.Pointer.Capture(surface);
             }
-        }
-
-        private void Canvas_PointerMoved(object sender, PointerEventArgs e)
-        {
-            var currentPoint = e.GetCurrentPoint(sender as Control);
-            var vm = (MainWindowViewModel)DataContext;
-            if (vm == null) return;
-
-            if (_isDraggingWidgets)
-            {
-                var delta = currentPoint.Position - _dragStartPoint;
-
-                // Move all selected widgets
-                foreach (var w in vm.Widgets.Where(x => x.IsSelected))
-                {
-                    w.Y += (int)delta.X;
-                    w.X += (int)delta.Y;
-                }
-
-                // Update drag start point by the integer amount we actually moved
-                _dragStartPoint = new Point(
-                    _dragStartPoint.X + (int)delta.X,
-                    _dragStartPoint.Y + (int)delta.Y);
-            }
-            else if (_isDrawingSelection)
-            {
-                var pos = currentPoint.Position;
-                var x = Math.Min(pos.X, _dragStartPoint.X);
-                var y = Math.Min(pos.Y, _dragStartPoint.Y);
-                var w = Math.Abs(pos.X - _dragStartPoint.X);
-                var h = Math.Abs(pos.Y - _dragStartPoint.Y);
-
-                Canvas.SetLeft(SelectionBox, x);
-                Canvas.SetTop(SelectionBox, y);
-                SelectionBox.Width = w;
-                SelectionBox.Height = h;
-
-                // Select widgets within the rect
-                var selectionRect = new Rect(x, y, w, h);
-                foreach (var widget in vm.Widgets)
-                {
-                    if (widget.IsBackground) continue;
-
-                    // Map widget coordinates back to canvas layout
-                    double wx = widget.Y;
-                    double wy = widget.X;
-                    var widgetRect = new Rect(wx, wy, widget.Width, widget.Height);
-                    
-                    widget.IsSelected = selectionRect.Intersects(widgetRect);
-                }
-            }
-        }
-
-        private void Canvas_PointerReleased(object sender, PointerReleasedEventArgs e)
-        {
-            if (_isDraggingWidgets && _dragStartPositions != null)
-            {
-                var vm = DataContext as MainWindowViewModel;
-                if (vm != null)
-                {
-                    var moves = _dragStartPositions
-                        .Where(s => s.X != s.Widget.X || s.Y != s.Widget.Y)
-                        .Select(s => (s.Widget, s.X, s.Y, s.Widget.X, s.Widget.Y))
-                        .ToList();
-                    if (moves.Count > 0)
-                        vm.UndoManager.Push(new MoveWidgetsAction(moves));
-                }
-                _dragStartPositions = null;
-            }
-            _isDraggingWidgets = false;
-
-            if (_isDrawingSelection)
-            {
-                _isDrawingSelection = false;
-                SelectionBox.IsVisible = false;
-                
-                var vm = (MainWindowViewModel)DataContext;
-                if (vm != null)
-                {
-                    vm.SelectedWidget = vm.Widgets.LastOrDefault(w => w.IsSelected);
-                }
-            }
-        }
-
-        private void Canvas_PointerWheelChanged(object sender, PointerWheelEventArgs e)
-        {
-            if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
-            {
-                var vm = (MainWindowViewModel)DataContext;
-                if (vm != null)
-                {
-                    // Zoom in or out by 10% per scroll tick
-                    double zoomDelta = e.Delta.Y > 0 ? 0.1 : -0.1;
-                    double newZoom = Math.Max(0.5, Math.Min(3.0, vm.Zoom + zoomDelta));
-                    vm.Zoom = newZoom;
-                    e.Handled = true;
-                }
-            }
-        }
-
-        private void Window_KeyDown(object sender, KeyEventArgs e)
-        {
-            // Do not move widgets if the user is typing in a TextBox (like the Property Grid)
-            if (e.Source is TextBox) return;
-
-            var vm = (MainWindowViewModel)DataContext;
-            if (vm == null) return;
-
-            var selectedWidgets = vm.Widgets.Where(w => w.IsSelected).ToList();
-            if (!selectedWidgets.Any()) return;
-
-            int dx = 0;
-            int dy = 0;
-
-            switch (e.Key)
-            {
-                case Key.Up: dy = -1; break;
-                case Key.Down: dy = 1; break;
-                case Key.Left: dx = -1; break;
-                case Key.Right: dx = 1; break;
-                default: return; // Not an arrow key
-            }
-
-            var before = selectedWidgets.Select(w => (w, w.X, w.Y)).ToList();
-
-            foreach (var w in selectedWidgets)
-            {
-                w.X += dy;
-                w.Y += dx;
-            }
-
-            var moves = before
-                .Select(s => (s.w, s.X, s.Y, s.w.X, s.w.Y))
-                .ToList();
-            vm.UndoManager.Push(new MoveWidgetsAction(moves));
-
             e.Handled = true;
+        }
+
+        private void Canvas_PointerMoved(object? sender, PointerEventArgs e)
+        {
+            if (Vm == null || sender is not Control surface) return;
+            var pos = e.GetPosition(surface);
+            int row = (int)Math.Floor(pos.Y) + 1, col = (int)Math.Floor(pos.X) + 1;
+            Vm.PointerText = row >= 1 && col >= 1 && row <= Vm.DisplayHeight && col <= Vm.DisplayWidth ? $"X{row}.Y{col}" : string.Empty;
+
+            if (_isDragging && _dragOrigins != null)
+            {
+                // Positions are whole pixels; move every selected widget by the same offset.
+                int dCol = (int)Math.Round(pos.X - _dragStart.X);
+                int dRow = (int)Math.Round(pos.Y - _dragStart.Y);
+                foreach (var (item, r, c) in _dragOrigins)
+                    Vm.MoveTo(item, r + dRow, c + dCol);
+            }
+            else if (_isSelecting)
+            {
+                var rect = new Rect(_dragStart, pos).Normalize();
+                Canvas.SetLeft(SelectionBox, rect.X);
+                Canvas.SetTop(SelectionBox, rect.Y);
+                SelectionBox.Width = rect.Width;
+                SelectionBox.Height = rect.Height;
+                foreach (var item in Vm.Items)
+                {
+                    if (item.IsLocked) continue;
+                    item.IsSelected = rect.Intersects(new Rect(item.Left, item.Top, Math.Max(1, item.Width), Math.Max(1, item.Height)));
+                }
+            }
+        }
+
+        private void Canvas_PointerReleased(object? sender, PointerReleasedEventArgs e)
+        {
+            if (Vm == null) return;
+            if (_isDragging && _dragOrigins != null)
+            {
+                var moves = _dragOrigins
+                    .Where(o => o.Item.Row != o.Row || o.Item.Col != o.Col)
+                    .Select(o => new PlacementMove(o.Item, o.Row, o.Col, o.Item.Row, o.Item.Col))
+                    .ToList();
+                if (moves.Count > 0) Vm.UndoManager.Push(new MoveWidgetsAction(Vm, moves));
+            }
+            if (_isSelecting)
+            {
+                SelectionBox.IsVisible = false;
+                Vm.SelectedItem = Vm.SelectedItems.LastOrDefault();
+            }
+            _isDragging = false;
+            _isSelecting = false;
+            _dragOrigins = null;
+            e.Pointer.Capture(null);
+        }
+
+        private void Canvas_PointerExited(object? sender, PointerEventArgs e)
+        {
+            if (Vm != null && !_isDragging && !_isSelecting) Vm.PointerText = string.Empty;
+        }
+
+        private void Canvas_PointerWheelChanged(object? sender, PointerWheelEventArgs e)
+        {
+            if (Vm == null || !e.KeyModifiers.HasFlag(KeyModifiers.Control)) return;
+            double factor = e.Delta.Y > 0 ? 1.25 : 0.8;
+            Vm.Zoom = Math.Clamp(Math.Round(Vm.Zoom * factor * 4) / 4, 0.5, 6);
+            e.Handled = true;
+        }
+
+        private void Fit_Click(object? sender, RoutedEventArgs e) => FitToWindow();
+
+        private void FitToWindow() => FitToWindow(5);
+
+        private void FitToWindow(int attempts)
+        {
+            if (Vm == null) return;
+            var viewport = CanvasScroller.Bounds.Size;
+            if (viewport.Width < 50 || viewport.Height < 50)
+            {
+                // Not laid out yet (first load): try again once it is.
+                if (attempts > 0)
+                    Avalonia.Threading.Dispatcher.UIThread.Post(() => FitToWindow(attempts - 1), Avalonia.Threading.DispatcherPriority.Loaded);
+                return;
+            }
+            double fit = Math.Min((viewport.Width - 56) / Vm.DisplayWidth, (viewport.Height - 56) / Vm.DisplayHeight);
+            Vm.Zoom = Math.Clamp(Math.Floor(fit * 4) / 4, 0.5, 6);
         }
     }
 }
