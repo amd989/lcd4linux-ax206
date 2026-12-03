@@ -15,14 +15,29 @@ using ThemeEditor.Rendering;
 
 namespace ThemeEditor.ViewModels
 {
+    public sealed class LayerGroupViewModel
+    {
+        public LayerGroupViewModel(int layer, IEnumerable<PlacementViewModel> items)
+        {
+            Layer = layer;
+            Items = new ObservableCollection<PlacementViewModel>(items);
+        }
+
+        public int Layer { get; }
+        public string Header => Layer == 0 ? "Layer 0 (top)" : $"Layer {Layer}";
+        public ObservableCollection<PlacementViewModel> Items { get; }
+    }
+
     public partial class MainWindowViewModel : ViewModelBase
     {
         private readonly ThemeRenderer _renderer = new();
         private readonly Dictionary<ConfigSection, WidgetViewModel> _widgetViewModels = new();
+        private readonly Dictionary<LayoutPlacement, PlacementViewModel> _itemCache = new();
         private readonly DispatcherTimer _clock;
         private Theme? _theme;
         private string _savedText = string.Empty;
         private bool _renderQueued;
+        private bool _syncingSelection;
 
         public MainWindowViewModel()
         {
@@ -42,6 +57,16 @@ namespace ThemeEditor.ViewModels
         /// <summary>Layout entries drawn on the canvas, in layout order.</summary>
         public ObservableCollection<PlacementViewModel> Items { get; } = new();
 
+        /// <summary>Widget list grouped by layer, for the outline panel.</summary>
+        public ObservableCollection<LayerGroupViewModel> LayerGroups { get; } = new();
+
+        /// <summary>Widgets defined in the file but not placed in the active layout.</summary>
+        public ObservableCollection<WidgetViewModel> UnplacedWidgets { get; } = new();
+
+        public bool HasUnplacedWidgets => UnplacedWidgets.Count > 0;
+
+        public string[] CreatableClasses => WidgetSchema.CreatableClasses;
+
         public bool HasTheme => _theme != null;
         public Theme? Theme => _theme;
 
@@ -52,6 +77,18 @@ namespace ThemeEditor.ViewModels
 
         public WidgetViewModel? SelectedWidget => SelectedItem?.Widget;
         public bool HasSelection => SelectedItem != null;
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(CanAlign))]
+        [NotifyPropertyChangedFor(nameof(CanDistribute))]
+        [NotifyPropertyChangedFor(nameof(HasEditableSelection))]
+        private int _selectionCount;
+
+        public bool HasEditableSelection => SelectionCount > 0;
+        public bool CanAlign => SelectionCount >= 2;
+        public bool CanDistribute => SelectionCount >= 3;
+
+        [ObservableProperty] private string _filterText = string.Empty;
 
         [ObservableProperty] private Bitmap? _displayImage;
         [ObservableProperty] private Bitmap? _referenceImage;
@@ -70,7 +107,14 @@ namespace ThemeEditor.ViewModels
 
         public string DisplaySizeText => HasTheme ? $"{DisplayWidth} x {DisplayHeight} ({DisplaySizeSource})" : string.Empty;
 
-        [ObservableProperty] private double _zoom = 1.0;
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(HandleSize))]
+        [NotifyPropertyChangedFor(nameof(HandleOffset))]
+        private double _zoom = 1.0;
+
+        /// <summary>Resize handles keep roughly the same size on screen at any zoom.</summary>
+        public double HandleSize => Math.Max(2, 9 / Zoom);
+        public Thickness HandleOffset => new(-HandleSize / 2);
 
         /// <summary>Level (0..100) used for every live reading in the preview.</summary>
         [ObservableProperty] private double _sampleLevel = 65;
@@ -78,6 +122,9 @@ namespace ThemeEditor.ViewModels
         [ObservableProperty] private bool _showOutlines = true;
         [ObservableProperty] private bool _showReference;
         [ObservableProperty] private double _referenceOpacity = 0.5;
+
+        /// <summary>Snap to other widgets and the display while dragging (hold Alt to override).</summary>
+        [ObservableProperty] private bool _snapEnabled = true;
 
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(Title))]
@@ -99,13 +146,29 @@ namespace ThemeEditor.ViewModels
         partial void OnReferenceImageChanged(Bitmap? value) => OnPropertyChanged(nameof(HasReference));
         partial void OnDisplayWidthChanged(int value) => QueueRender();
         partial void OnDisplayHeightChanged(int value) => QueueRender();
+        partial void OnFilterTextChanged(string value) => BuildGroups();
 
         partial void OnSelectedItemChanged(PlacementViewModel? oldValue, PlacementViewModel? newValue)
         {
             if (newValue != null && !newValue.IsSelected)
             {
+                _syncingSelection = true;
                 foreach (var item in Items) item.IsSelected = item == newValue;
+                _syncingSelection = false;
+                OnSelectionChanged();
             }
+            UpdateExpressionPreviews();
+        }
+
+        /// <summary>Called by items when their IsSelected flag changes.</summary>
+        internal void OnSelectionChanged()
+        {
+            if (_syncingSelection) return;
+            var selected = Items.Where(i => i.IsSelected).ToList();
+            SelectionCount = selected.Count;
+            foreach (var i in Items) i.IsOnlySelection = selected.Count == 1 && i.IsSelected;
+            if (SelectedItem != null && !SelectedItem.IsSelected)
+                SelectedItem = selected.LastOrDefault();
         }
 
         // ------------------------------------------------------------------
@@ -133,6 +196,8 @@ namespace ThemeEditor.ViewModels
             IsDirty = false;
             UndoManager.Clear();
             SelectedItem = null;
+            _itemCache.Clear();
+            _widgetViewModels.Clear();
 
             var evaluator = ThemeRenderer.CreateEvaluator(theme, SampleLevel, DateTime.Now);
             var display = ThemeRenderer.ReadDisplayInfo(theme, evaluator);
@@ -140,7 +205,7 @@ namespace ThemeEditor.ViewModels
             DisplayWidth = display.Width;
             DisplayHeight = display.Height;
 
-            BuildItems();
+            SyncItems();
             LoadReferenceImage(path);
             OnPropertyChanged(nameof(HasTheme));
             OnPropertyChanged(nameof(Title));
@@ -182,79 +247,110 @@ namespace ThemeEditor.ViewModels
             catch { ReferenceImage = null; }
         }
 
-        private void OnDocumentChanged(object? sender, EventArgs e)
+        private void OnDocumentChanged(object? sender, DocumentChangedEventArgs e)
         {
             if (_theme == null) return;
             IsDirty = _theme.Document.ToText() != _savedText;
+            if (e.Structural)
+            {
+                SyncItems();
+            }
+            else
+            {
+                foreach (var item in Items) item.NotifyMoved();
+                SelectedWidget?.RefreshValues();
+            }
             QueueRender();
         }
 
         // ------------------------------------------------------------------
-        // Canvas items
+        // Canvas items and the widget list
         // ------------------------------------------------------------------
 
-        private void BuildItems()
+        /// <summary>
+        /// Brings canvas items in line with the layout. Items are cached per
+        /// layout entry, so selection, hide and lock survive edits and undo.
+        /// </summary>
+        private void SyncItems()
         {
-            Items.Clear();
-            _widgetViewModels.Clear();
             if (_theme == null) return;
 
+            var list = new List<PlacementViewModel>();
             int order = 0;
             foreach (var placement in _theme.Placements)
             {
-                var section = _theme.FindWidget(placement.WidgetName);
-                WidgetViewModel? widget = null;
-                if (section != null && !_widgetViewModels.TryGetValue(section, out widget))
-                {
-                    widget = new WidgetViewModel(section, _theme.Document, UndoManager);
-                    _widgetViewModels[section] = widget;
-                }
-                Items.Add(new PlacementViewModel(placement, widget, this, order++));
+                if (!_itemCache.TryGetValue(placement, out var item))
+                    _itemCache[placement] = item = new PlacementViewModel(placement, this);
+                item.Order = order++;
+                item.Widget = GetWidgetViewModel(_theme.FindWidget(placement.WidgetName));
+                item.NotifyMoved();
+                list.Add(item);
             }
+
+            var keep = list.ToHashSet();
+            _syncingSelection = true;
+            foreach (var gone in Items.Where(i => !keep.Contains(i))) gone.IsSelected = false;
+            _syncingSelection = false;
+
+            Items.Clear();
+            foreach (var item in list) Items.Add(item);
+
+            foreach (var w in _widgetViewModels.Values) w.Sync();
+
+            if (SelectedItem != null && !keep.Contains(SelectedItem)) SelectedItem = null;
+            else OnPropertyChanged(nameof(SelectedWidget));
+            OnSelectionChanged();
+            BuildGroups();
+        }
+
+        private WidgetViewModel? GetWidgetViewModel(ConfigSection? section)
+        {
+            if (section == null || _theme == null) return null;
+            if (!_widgetViewModels.TryGetValue(section, out var vm))
+                _widgetViewModels[section] = vm = new WidgetViewModel(section, _theme.Document, UndoManager);
+            return vm;
+        }
+
+        private void BuildGroups()
+        {
+            LayerGroups.Clear();
+            UnplacedWidgets.Clear();
+            if (_theme == null) return;
+
+            var filter = FilterText.Trim();
+            bool Match(string name) => filter.Length == 0 || name.Contains(filter, StringComparison.OrdinalIgnoreCase);
+
+            // Top layer first, like a layer list in an image editor.
+            foreach (var group in Items.Where(i => Match(i.Name)).GroupBy(i => i.Layer).OrderBy(g => g.Key))
+                LayerGroups.Add(new LayerGroupViewModel(group.Key, group.OrderByDescending(i => i.Order)));
+
+            var placed = Items.Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var section in _theme.Widgets.Where(w => !placed.Contains(w.Name) && Match(w.Name)))
+            {
+                var vm = GetWidgetViewModel(section);
+                if (vm != null) UnplacedWidgets.Add(vm);
+            }
+            OnPropertyChanged(nameof(HasUnplacedWidgets));
         }
 
         public IEnumerable<PlacementViewModel> SelectedItems => Items.Where(i => i.IsSelected);
 
         public void SelectOnly(PlacementViewModel? item)
         {
+            _syncingSelection = true;
             foreach (var i in Items) i.IsSelected = i == item;
+            _syncingSelection = false;
             SelectedItem = item;
+            OnSelectionChanged();
         }
 
         public void SelectAll()
         {
-            foreach (var i in Items) i.IsSelected = !i.IsLocked;
+            _syncingSelection = true;
+            foreach (var i in Items) i.IsSelected = i.IsHitTestable;
+            _syncingSelection = false;
             SelectedItem = Items.LastOrDefault(i => i.IsSelected);
-        }
-
-        /// <summary>Moves without recording undo; used while dragging and by undo itself.</summary>
-        public void MoveTo(PlacementViewModel item, int row, int col)
-        {
-            if (_theme == null) return;
-            _theme.MovePlacement(item.Placement, row, col);
-            item.NotifyMoved();
-        }
-
-        public void MoveWithUndo(PlacementViewModel item, int row, int col)
-        {
-            int oldRow = item.Row, oldCol = item.Col;
-            MoveTo(item, row, col);
-            if (item.Row != oldRow || item.Col != oldCol)
-                UndoManager.Push(new MoveWidgetsAction(this, new List<PlacementMove> { new(item, oldRow, oldCol, item.Row, item.Col) }));
-        }
-
-        /// <summary>Moves the selection by a pixel offset as one undo step.</summary>
-        public void Nudge(int dRow, int dCol)
-        {
-            var moves = new List<PlacementMove>();
-            foreach (var item in SelectedItems.Where(i => !i.IsLocked).ToList())
-            {
-                int oldRow = item.Row, oldCol = item.Col;
-                MoveTo(item, oldRow + dRow, oldCol + dCol);
-                moves.Add(new PlacementMove(item, oldRow, oldCol, item.Row, item.Col));
-            }
-            if (moves.Count > 0)
-                UndoManager.Push(new MoveWidgetsAction(this, moves, isNudge: true));
+            OnSelectionChanged();
         }
 
         [RelayCommand(CanExecute = nameof(CanUndo))]
@@ -289,7 +385,8 @@ namespace ThemeEditor.ViewModels
                 Height = Math.Clamp(DisplayHeight, 16, 4096),
             };
 
-            using var frame = _renderer.Render(_theme, info, SampleLevel, DateTime.Now);
+            var hidden = Items.Where(i => i.IsHidden).Select(i => i.Placement).ToHashSet();
+            using var frame = _renderer.Render(_theme, info, SampleLevel, DateTime.Now, hidden);
             var old = DisplayImage;
             DisplayImage = ToAvaloniaBitmap(frame.Bitmap);
             old?.Dispose();
@@ -299,11 +396,20 @@ namespace ThemeEditor.ViewModels
                 var placed = frame.Widgets[i];
                 Items[i].Apply(placed, IsBackground(placed, info));
             }
+            UpdateExpressionPreviews();
 
             int warnings = frame.Widgets.Count(w => w.Render.Warning != null);
             StatusText = warnings == 0
                 ? $"{Items.Count} widgets placed"
                 : $"{Items.Count} widgets placed, {warnings} with problems (red outline)";
+        }
+
+        private void UpdateExpressionPreviews()
+        {
+            if (_theme == null || SelectedWidget == null) return;
+            var evaluator = ThemeRenderer.CreateEvaluator(_theme, SampleLevel, DateTime.Now);
+            foreach (var p in SelectedWidget.Properties.Where(p => p.IsExpression))
+                p.PreviewText = "= " + evaluator.Evaluate(p.Value).AsString();
         }
 
         /// <summary>A full screen image at the origin is locked so clicks reach the widgets on top of it.</summary>

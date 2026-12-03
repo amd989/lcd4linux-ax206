@@ -8,16 +8,18 @@ namespace ThemeEditor.Tests
 {
     public class ConfigDocumentTests
     {
-        public static string RepoRoot
+        public static string RepoRoot => FindRepoRoot(Directory.GetCurrentDirectory()) ?? FindRepoRoot(SourceDirectory())
+            ?? throw new DirectoryNotFoundException("themes folder not found above the test directory");
+
+        private static string? FindRepoRoot(string? dir)
         {
-            get
-            {
-                var dir = Directory.GetCurrentDirectory();
-                while (dir != null && !Directory.Exists(Path.Combine(dir, "themes")))
-                    dir = Path.GetDirectoryName(dir);
-                return dir ?? throw new DirectoryNotFoundException("themes folder not found above test directory");
-            }
+            while (dir != null && !Directory.Exists(Path.Combine(dir, "themes")))
+                dir = Path.GetDirectoryName(dir);
+            return dir;
         }
+
+        private static string? SourceDirectory([System.Runtime.CompilerServices.CallerFilePath] string path = "") =>
+            Path.GetDirectoryName(path);
 
         public static IEnumerable<object[]> AllConfigs() =>
             Directory.GetFiles(Path.Combine(RepoRoot, "themes"), "*.conf", SearchOption.AllDirectories)

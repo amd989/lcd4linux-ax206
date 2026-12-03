@@ -12,17 +12,22 @@ namespace ThemeEditor.ViewModels
     {
         private readonly MainWindowViewModel _owner;
 
-        public PlacementViewModel(LayoutPlacement placement, WidgetViewModel? widget, MainWindowViewModel owner, int order)
+        public PlacementViewModel(LayoutPlacement placement, MainWindowViewModel owner)
         {
             Placement = placement;
-            Widget = widget;
             _owner = owner;
-            Order = order;
         }
 
         public LayoutPlacement Placement { get; }
-        public WidgetViewModel? Widget { get; }
-        public int Order { get; }
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(ClassName))]
+        [NotifyPropertyChangedFor(nameof(CanResize))]
+        private WidgetViewModel? _widget;
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(ZIndex))]
+        private int _order;
 
         public string Name => Placement.WidgetName;
         public string ClassName => Widget?.ClassName ?? "missing";
@@ -35,19 +40,58 @@ namespace ThemeEditor.ViewModels
         [ObservableProperty] private int _top;
         [ObservableProperty] private int _width;
         [ObservableProperty] private int _height;
-        [ObservableProperty] private bool _isSelected;
         [ObservableProperty] private bool _isSupported = true;
         [ObservableProperty] private bool _isVisible = true;
         [ObservableProperty] private string? _warning;
 
         [ObservableProperty]
-        [NotifyPropertyChangedFor(nameof(IsHitTestable))]
-        private bool _isLocked;
+        [NotifyPropertyChangedFor(nameof(ShowHandles))]
+        private bool _isSelected;
 
+        /// <summary>Hidden in the editor only; not saved.</summary>
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(IsHitTestable))]
+        [NotifyPropertyChangedFor(nameof(IsShown))]
+        private bool _isHidden;
+
+        /// <summary>Locked by the user in the widget list; not saved.</summary>
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(IsLocked))]
+        [NotifyPropertyChangedFor(nameof(IsHitTestable))]
+        [NotifyPropertyChangedFor(nameof(ShowHandles))]
+        private bool _isUserLocked;
+
+        /// <summary>A full screen background image, locked so clicks reach the widgets on top.</summary>
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(IsLocked))]
+        [NotifyPropertyChangedFor(nameof(IsHitTestable))]
+        [NotifyPropertyChangedFor(nameof(ShowHandles))]
+        private bool _isBackground;
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(ShowHandles))]
+        private bool _isOnlySelection;
+
+        public bool IsLocked => IsUserLocked || IsBackground;
+        public bool IsHitTestable => !IsLocked && !IsHidden;
+        public bool IsShown => !IsHidden;
         public bool HasWarning => Warning != null;
-        public bool IsHitTestable => !IsLocked;
+
+        /// <summary>Resize handles appear on a single selected widget whose size comes from its properties.</summary>
+        public bool CanResize => Widget != null && WidgetSchema.SizeKeys(ClassName, null).WidthKey != null;
+        public bool ShowHandles => IsSelected && IsOnlySelection && CanResize && !IsLocked;
 
         partial void OnWarningChanged(string? value) => OnPropertyChanged(nameof(HasWarning));
+        partial void OnIsSelectedChanged(bool value) => _owner.OnSelectionChanged();
+        partial void OnIsHiddenChanged(bool value)
+        {
+            if (value) IsSelected = false;
+            _owner.QueueRender();
+        }
+        partial void OnIsUserLockedChanged(bool value)
+        {
+            if (value) IsSelected = false;
+        }
 
         /// <summary>Row as written in the layout key (the X in X16.Y6).</summary>
         public int Row
@@ -63,9 +107,16 @@ namespace ThemeEditor.ViewModels
             set => _owner.MoveWithUndo(this, Placement.Row, value);
         }
 
-        public string PositionKey => Placement.Entry.Key;
+        /// <summary>Layer edit from the properties panel; moves the entry to another Layer block.</summary>
+        public int LayerEdit
+        {
+            get => Placement.Layer;
+            set => _owner.SetLayer(this, value);
+        }
 
-        internal void Apply(PlacedWidget placed, bool locked)
+        public Box Bounds => new(Left, Top, Width, Height);
+
+        internal void Apply(PlacedWidget placed, bool background)
         {
             Left = placed.Left;
             Top = placed.Top;
@@ -74,14 +125,18 @@ namespace ThemeEditor.ViewModels
             IsSupported = placed.Render.Supported;
             IsVisible = placed.Render.Visible;
             Warning = placed.Render.Warning;
-            IsLocked = locked;
+            IsBackground = background;
         }
 
+        /// <summary>Re-reads everything that comes from the config line.</summary>
         internal void NotifyMoved()
         {
             OnPropertyChanged(nameof(Row));
             OnPropertyChanged(nameof(Col));
-            OnPropertyChanged(nameof(PositionKey));
+            OnPropertyChanged(nameof(Layer));
+            OnPropertyChanged(nameof(LayerEdit));
+            OnPropertyChanged(nameof(ZIndex));
+            OnPropertyChanged(nameof(Name));
         }
     }
 }

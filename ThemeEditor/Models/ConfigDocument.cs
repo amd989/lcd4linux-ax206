@@ -36,6 +36,23 @@ namespace ThemeEditor.Models
             new() { Kind = kind, Trailing = text };
     }
 
+    public sealed class DocumentChangedEventArgs : EventArgs
+    {
+        public DocumentChangedEventArgs(bool structural) { Structural = structural; }
+
+        /// <summary>True when sections or entries were added, removed or moved.</summary>
+        public bool Structural { get; }
+    }
+
+    public readonly record struct LineState(ConfigLineKind Kind, string Indent, string Key, string Separator, string Value, string Trailing);
+
+    /// <summary>The document's lines and their contents at one moment, for undo.</summary>
+    public sealed class DocumentSnapshot
+    {
+        internal DocumentSnapshot(List<(ConfigLine Line, LineState State)> lines) { Lines = lines; }
+        internal List<(ConfigLine Line, LineState State)> Lines { get; }
+    }
+
     public abstract class ConfigNode
     {
         public ConfigSection? Parent { get; internal set; }
@@ -92,7 +109,8 @@ namespace ThemeEditor.Models
     /// </summary>
     public sealed class ConfigDocument
     {
-        private readonly List<ConfigLine> _lines = new();
+        private List<ConfigLine> _lines = new();
+        private readonly Dictionary<ConfigLine, ConfigNode> _nodes = new();
         private string _newline = "\n";
         private bool _trailingNewline;
 
@@ -101,7 +119,7 @@ namespace ThemeEditor.Models
         public List<string> Errors { get; } = new();
 
         /// <summary>Raised after any edit. Not raised while parsing.</summary>
-        public event EventHandler? Changed;
+        public event EventHandler<DocumentChangedEventArgs>? Changed;
 
         public static ConfigDocument Parse(string text)
         {
@@ -112,46 +130,14 @@ namespace ThemeEditor.Models
             doc._trailingNewline = raw.Length > 0 && raw[^1].Length == 0;
             int count = doc._trailingNewline ? raw.Length - 1 : raw.Length;
 
-            var current = doc.Root;
             for (int i = 0; i < count; i++)
             {
                 var lineText = raw[i];
                 if (lineText.EndsWith('\r')) lineText = lineText[..^1];
-
-                var line = ParseLine(lineText);
-                doc._lines.Add(line);
-
-                switch (line.Kind)
-                {
-                    case ConfigLineKind.Entry:
-                        current.ChildList.Add(new ConfigEntry(line) { Parent = current });
-                        break;
-                    case ConfigLineKind.SectionOpen:
-                        var section = new ConfigSection(line) { Parent = current };
-                        current.ChildList.Add(section);
-                        current = section;
-                        break;
-                    case ConfigLineKind.SectionClose:
-                        if (current.Parent == null)
-                        {
-                            doc.Errors.Add($"line {i + 1}: unmatched closing brace");
-                            line.Kind = ConfigLineKind.Invalid;
-                        }
-                        else
-                        {
-                            current.CloseLine = line;
-                            current = current.Parent;
-                        }
-                        break;
-                    case ConfigLineKind.Invalid:
-                        doc.Errors.Add($"line {i + 1}: garbage after '}}'");
-                        break;
-                }
+                doc._lines.Add(ParseLine(lineText));
             }
 
-            if (current != doc.Root)
-                doc.Errors.Add($"section '{current.Type} {current.Name}' is never closed");
-
+            doc.BuildTree();
             return doc;
         }
 
@@ -167,8 +153,74 @@ namespace ThemeEditor.Models
             return sb.ToString();
         }
 
+        /// <summary>
+        /// Rebuilds the section tree from the lines. Nodes are keyed by their
+        /// line, so an entry or section keeps its identity across edits and undo.
+        /// </summary>
+        private void BuildTree()
+        {
+            Errors.Clear();
+            Root.ChildList.Clear();
+            var current = Root;
+
+            for (int i = 0; i < _lines.Count; i++)
+            {
+                var line = _lines[i];
+                switch (line.Kind)
+                {
+                    case ConfigLineKind.Entry:
+                        {
+                            var entry = (ConfigEntry)GetNode(line, l => new ConfigEntry(l));
+                            entry.Parent = current;
+                            current.ChildList.Add(entry);
+                            break;
+                        }
+                    case ConfigLineKind.SectionOpen:
+                        {
+                            var section = (ConfigSection)GetNode(line, l => new ConfigSection(l));
+                            section.Parent = current;
+                            section.ChildList.Clear();
+                            section.CloseLine = null;
+                            current.ChildList.Add(section);
+                            current = section;
+                            break;
+                        }
+                    case ConfigLineKind.SectionClose:
+                        if (current.Parent == null)
+                        {
+                            Errors.Add($"line {i + 1}: unmatched closing brace");
+                        }
+                        else
+                        {
+                            current.CloseLine = line;
+                            current = current.Parent;
+                        }
+                        break;
+                    case ConfigLineKind.Invalid:
+                        Errors.Add($"line {i + 1}: garbage after '}}'");
+                        break;
+                }
+            }
+
+            if (current != Root)
+                Errors.Add($"section '{current.Type} {current.Name}' is never closed");
+
+            // Nodes of removed lines are kept on purpose: undo puts the same
+            // line objects back, and they should map to the same nodes again.
+        }
+
+        private ConfigNode GetNode(ConfigLine line, Func<ConfigLine, ConfigNode> create)
+        {
+            if (!_nodes.TryGetValue(line, out var node))
+            {
+                node = create(line);
+                _nodes[line] = node;
+            }
+            return node;
+        }
+
         // ------------------------------------------------------------------
-        // Editing
+        // Editing lines in place
         // ------------------------------------------------------------------
 
         public void SetValue(ConfigEntry entry, string value)
@@ -177,7 +229,7 @@ namespace ThemeEditor.Models
             entry.Line.Value = value;
             if (entry.Line.Separator.Length == 0 && value.Length > 0)
                 entry.Line.Separator = " ";
-            OnChanged();
+            OnChanged(structural: false);
         }
 
         /// <summary>
@@ -192,11 +244,157 @@ namespace ThemeEditor.Models
             line.Key = key;
             if (line.Value.Length > 0)
                 line.Separator = new string(' ', Math.Max(1, valueColumn - key.Length));
-            OnChanged();
+            OnChanged(structural: false);
         }
+
+        /// <summary>Renames a section, for example the name in <c>Widget CPU {</c>.</summary>
+        public void RenameSection(ConfigSection section, string name)
+        {
+            var line = section.OpenLine ?? throw new InvalidOperationException("The root section has no name");
+            if (line.Value == name) return;
+            line.Value = name;
+            if (line.Separator.Length == 0) line.Separator = " ";
+            OnChanged(structural: true);
+        }
+
+        // ------------------------------------------------------------------
+        // Structural edits
+        // ------------------------------------------------------------------
 
         /// <summary>Appends an entry at the end of a section, matching the indentation of its siblings.</summary>
         public ConfigEntry AddEntry(ConfigSection section, string key, string value)
+        {
+            var line = NewEntryLine(section, key, value);
+            _lines.Insert(EndIndex(section), line);
+            BuildTree();
+            OnChanged(structural: true);
+            return (ConfigEntry)_nodes[line];
+        }
+
+        public void RemoveEntry(ConfigEntry entry)
+        {
+            _lines.Remove(entry.Line);
+            BuildTree();
+            OnChanged(structural: true);
+        }
+
+        /// <summary>Moves an entry to the end of another section, re-indented to fit there.</summary>
+        public void MoveEntry(ConfigEntry entry, ConfigSection target)
+        {
+            if (entry.Parent == target) return;
+            var template = NewEntryLine(target, entry.Key, entry.Value);
+            _lines.Remove(entry.Line);
+            entry.Line.Indent = template.Indent;
+            _lines.Insert(EndIndex(target), entry.Line);
+            BuildTree();
+            OnChanged(structural: true);
+        }
+
+        /// <summary>
+        /// Inserts a new section. It goes right after <paramref name="after"/>,
+        /// right before <paramref name="before"/>, or at the end of the parent.
+        /// Indentation copies an existing section of the same type when there is one.
+        /// </summary>
+        public ConfigSection AddSection(ConfigSection parent, string type, string name,
+            IEnumerable<(string Key, string Value)> entries, ConfigSection? after = null, ConfigSection? before = null)
+        {
+            var sibling = parent.Sections.FirstOrDefault(s => s.Is(type)) ?? parent.Sections.FirstOrDefault();
+            string indent = sibling?.OpenLine?.Indent ?? (parent.OpenLine == null ? string.Empty : parent.OpenLine.Indent + "    ");
+            string childIndent = sibling?.Entries.FirstOrDefault()?.Line.Indent ?? indent + "    ";
+
+            var block = new List<ConfigLine>
+            {
+                new() { Kind = ConfigLineKind.SectionOpen, Indent = indent, Key = type, Separator = name.Length > 0 ? " " : string.Empty, Value = name, Trailing = " {" },
+            };
+            block.AddRange(entries.Select(e => new ConfigLine
+            {
+                Kind = ConfigLineKind.Entry, Indent = childIndent, Key = e.Key, Separator = " ", Value = e.Value,
+            }));
+            block.Add(new ConfigLine { Kind = ConfigLineKind.SectionClose, Indent = indent, Key = "}" });
+
+            int index;
+            if (after?.CloseLine != null)
+            {
+                index = _lines.IndexOf(after.CloseLine) + 1;
+                // Follow the file's habit of separating top level blocks with a blank line.
+                if (parent == Root && index < _lines.Count && _lines[index].Kind == ConfigLineKind.Blank)
+                    block.Insert(0, ConfigLine.Raw(string.Empty, ConfigLineKind.Blank));
+            }
+            else if (before?.OpenLine != null)
+            {
+                index = _lines.IndexOf(before.OpenLine);
+            }
+            else
+            {
+                index = EndIndex(parent);
+                if (parent == Root && index > 0 && _lines[index - 1].Kind != ConfigLineKind.Blank)
+                    block.Insert(0, ConfigLine.Raw(string.Empty, ConfigLineKind.Blank));
+            }
+
+            _lines.InsertRange(index, block);
+            BuildTree();
+            OnChanged(structural: true);
+            return (ConfigSection)_nodes[block.First(l => l.Kind == ConfigLineKind.SectionOpen)];
+        }
+
+        /// <summary>Copies a section's lines verbatim under a new name, right after the original.</summary>
+        public ConfigSection DuplicateSection(ConfigSection source, string newName)
+        {
+            if (source.OpenLine == null || source.CloseLine == null) throw new InvalidOperationException("Only closed sections can be copied");
+            int start = _lines.IndexOf(source.OpenLine);
+            int end = _lines.IndexOf(source.CloseLine);
+            var copy = _lines.GetRange(start, end - start + 1).Select(Clone).ToList();
+            copy[0].Value = newName;
+            if (end + 1 < _lines.Count && _lines[end + 1].Kind == ConfigLineKind.Blank && source.Parent == Root)
+                copy.Insert(0, ConfigLine.Raw(string.Empty, ConfigLineKind.Blank));
+            _lines.InsertRange(end + 1, copy);
+            BuildTree();
+            OnChanged(structural: true);
+            return (ConfigSection)_nodes[copy.First(l => l.Kind == ConfigLineKind.SectionOpen)];
+        }
+
+        /// <summary>Removes a section and everything in it, plus one now redundant blank line.</summary>
+        public void RemoveSection(ConfigSection section)
+        {
+            if (section.OpenLine == null || section.CloseLine == null) throw new InvalidOperationException("Only closed sections can be removed");
+            int start = _lines.IndexOf(section.OpenLine);
+            int end = _lines.IndexOf(section.CloseLine);
+            bool blankBefore = start > 0 && _lines[start - 1].Kind == ConfigLineKind.Blank;
+            bool blankAfter = end + 1 >= _lines.Count || _lines[end + 1].Kind == ConfigLineKind.Blank;
+            if (blankBefore && blankAfter) start--;
+            _lines.RemoveRange(start, end - start + 1);
+            BuildTree();
+            OnChanged(structural: true);
+        }
+
+        // ------------------------------------------------------------------
+        // Snapshots for undo of structural edits
+        // ------------------------------------------------------------------
+
+        public DocumentSnapshot Snapshot() =>
+            new(_lines.Select(l => (l, new LineState(l.Kind, l.Indent, l.Key, l.Separator, l.Value, l.Trailing))).ToList());
+
+        public void Restore(DocumentSnapshot snapshot)
+        {
+            _lines = snapshot.Lines.Select(x => x.Line).ToList();
+            foreach (var (line, state) in snapshot.Lines)
+            {
+                line.Kind = state.Kind;
+                line.Indent = state.Indent;
+                line.Key = state.Key;
+                line.Separator = state.Separator;
+                line.Value = state.Value;
+                line.Trailing = state.Trailing;
+            }
+            BuildTree();
+            OnChanged(structural: true);
+        }
+
+        // ------------------------------------------------------------------
+        // Helpers
+        // ------------------------------------------------------------------
+
+        private ConfigLine NewEntryLine(ConfigSection section, string key, string value)
         {
             var sibling = section.Entries.LastOrDefault();
             string indent;
@@ -218,7 +416,7 @@ namespace ThemeEditor.Models
                 indent = string.Empty;
             }
 
-            var line = new ConfigLine
+            return new ConfigLine
             {
                 Kind = ConfigLineKind.Entry,
                 Indent = indent,
@@ -226,34 +424,23 @@ namespace ThemeEditor.Models
                 Separator = separator,
                 Value = value,
             };
-
-            int index;
-            if (section.CloseLine != null)
-            {
-                index = _lines.IndexOf(section.CloseLine);
-            }
-            else
-            {
-                // Root section: append after the last non blank line.
-                index = _lines.Count;
-                while (index > 0 && _lines[index - 1].Kind == ConfigLineKind.Blank) index--;
-            }
-            _lines.Insert(index, line);
-
-            var entry = new ConfigEntry(line) { Parent = section };
-            section.ChildList.Add(entry);
-            OnChanged();
-            return entry;
         }
 
-        public void RemoveEntry(ConfigEntry entry)
+        /// <summary>Where a new child goes: before the closing brace, or at the end of the file for the root.</summary>
+        private int EndIndex(ConfigSection section)
         {
-            _lines.Remove(entry.Line);
-            entry.Parent?.ChildList.Remove(entry);
-            OnChanged();
+            if (section.CloseLine != null) return _lines.IndexOf(section.CloseLine);
+            int index = _lines.Count;
+            while (index > 0 && _lines[index - 1].Kind == ConfigLineKind.Blank) index--;
+            return index;
         }
 
-        private void OnChanged() => Changed?.Invoke(this, EventArgs.Empty);
+        private static ConfigLine Clone(ConfigLine l) => new()
+        {
+            Kind = l.Kind, Indent = l.Indent, Key = l.Key, Separator = l.Separator, Value = l.Value, Trailing = l.Trailing,
+        };
+
+        private void OnChanged(bool structural) => Changed?.Invoke(this, new DocumentChangedEventArgs(structural));
 
         // ------------------------------------------------------------------
         // Line parsing, mirroring strip() and cfg_read() in cfg.c

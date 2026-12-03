@@ -20,6 +20,9 @@ namespace ThemeEditor.Rendering
 
         /// <summary>0-based screen row (lcd4linux draws at Row - 1).</summary>
         public int Top { get; init; }
+
+        /// <summary>Hidden in the editor only; left out of the frame.</summary>
+        public bool Hidden { get; init; }
     }
 
     public sealed class DisplayFrame : IDisposable
@@ -79,7 +82,7 @@ namespace ThemeEditor.Rendering
             return new DisplayInfo(portrait ? 320 : 480, portrait ? 480 : 320, baseColor, background, orientation, "DPF default");
         }
 
-        public DisplayFrame Render(Theme theme, DisplayInfo display, double sampleLevel, DateTime now)
+        public DisplayFrame Render(Theme theme, DisplayInfo display, double sampleLevel, DateTime now, ISet<LayoutPlacement>? hidden = null)
         {
             var evaluator = CreateEvaluator(theme, sampleLevel, now);
             var ctx = new RenderContext(evaluator, theme.ResolvePath, display.Width);
@@ -112,6 +115,7 @@ namespace ThemeEditor.Rendering
                     Render = render,
                     Left = left,
                     Top = placement.Row - 1,
+                    Hidden = hidden?.Contains(placement) == true,
                 });
             }
 
@@ -167,7 +171,7 @@ namespace ThemeEditor.Rendering
             foreach (var item in placed)
             {
                 int layer = item.Placement.Layer;
-                if (layer < 0 || layer >= Layers) continue;
+                if (item.Hidden || layer < 0 || layer >= Layers) continue;
                 var r = item.Render;
                 if (r.Width <= 0 || r.Height <= 0) continue;
 

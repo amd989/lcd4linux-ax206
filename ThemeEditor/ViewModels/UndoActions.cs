@@ -80,3 +80,31 @@ namespace ThemeEditor.ViewModels
         }
     }
 }
+
+namespace ThemeEditor.ViewModels
+{
+    /// <summary>
+    /// Undo for structural edits (add, delete, rename, resize...): restores
+    /// the document's lines and their contents as they were.
+    /// </summary>
+    public sealed class SnapshotAction : IUndoableAction
+    {
+        private readonly ConfigDocument _document;
+        private readonly DocumentSnapshot _before;
+        private readonly DocumentSnapshot _after;
+
+        public SnapshotAction(ConfigDocument document, DocumentSnapshot before, DocumentSnapshot after, string description)
+        {
+            _document = document;
+            _before = before;
+            _after = after;
+            Description = description;
+        }
+
+        public string Description { get; }
+
+        public void Undo() => _document.Restore(_before);
+        public void Redo() => _document.Restore(_after);
+        public bool TryMerge(IUndoableAction next) => false;
+    }
+}

@@ -7,6 +7,10 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.Controls.Shapes;
+using Avalonia.Media;
+using Avalonia.VisualTree;
+using ThemeEditor.Models;
 using ThemeEditor.ViewModels;
 
 namespace ThemeEditor.Views
@@ -19,7 +23,11 @@ namespace ThemeEditor.Views
         private bool _isSelecting;
         private bool _closeConfirmed;
         private Point _dragStart;
-        private List<(PlacementViewModel Item, int Row, int Col)>? _dragOrigins;
+        private List<(PlacementViewModel Item, int Row, int Col, Box Bounds)>? _dragOrigins;
+
+        private PlacementViewModel? _resizeItem;
+        private string? _resizeHandle;
+        private Box _resizeStartBounds;
 
         public MainWindow()
         {
@@ -134,11 +142,20 @@ namespace ThemeEditor.Views
             if (ctrl && e.Key == Key.S) { e.Handled = true; await SaveAsync(saveAs: shift); return; }
             if (ctrl && e.Key == Key.O) { e.Handled = true; await OpenAsync(); return; }
 
-            // Everything below acts on the canvas, not on text fields in the property panel.
+            // Everything below acts on the canvas, not on text fields in the panels.
             if (e.Source is TextBox || e.Source is NumericUpDown || FocusManager?.GetFocusedElement() is TextBox) return;
 
             if (ctrl && e.Key == Key.A) { Vm.SelectAll(); e.Handled = true; return; }
+            if (ctrl && e.Key == Key.D) { Vm.DuplicateSelection(); e.Handled = true; return; }
+            if (e.Key is Key.Delete or Key.Back) { Vm.DeleteSelection(); e.Handled = true; return; }
             if (e.Key == Key.Escape) { Vm.SelectOnly(null); e.Handled = true; return; }
+            if (e.Key == Key.F2)
+            {
+                var box = this.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(t => t.Name == "NameBox");
+                if (box != null) { box.Focus(); box.SelectAll(); }
+                e.Handled = true;
+                return;
+            }
 
             int step = shift ? 10 : 1;
             (int dRow, int dCol) = e.Key switch
@@ -158,12 +175,30 @@ namespace ThemeEditor.Views
         // Canvas mouse handling
         // ------------------------------------------------------------------
 
+        private bool Snapping(KeyModifiers modifiers) => Vm != null && Vm.SnapEnabled && !modifiers.HasFlag(KeyModifiers.Alt);
+
+        /// <summary>About five screen pixels, whatever the zoom.</summary>
+        private double SnapThreshold => Vm == null ? 5 : 5 / Vm.Zoom;
+
         private void Canvas_PointerPressed(object? sender, PointerPressedEventArgs e)
         {
             if (Vm == null || sender is not Control surface) return;
             var point = e.GetCurrentPoint(surface);
             if (!point.Properties.IsLeftButtonPressed) return;
             surface.Focus();
+
+            // Resize handle?
+            if (e.Source is Border { Tag: string handle, DataContext: PlacementViewModel target })
+            {
+                _resizeItem = target;
+                _resizeHandle = handle;
+                _resizeStartBounds = target.Bounds;
+                _dragStart = point.Position;
+                Vm.BeginResize();
+                e.Pointer.Capture(surface);
+                e.Handled = true;
+                return;
+            }
 
             bool additive = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Shift);
             if (e.Source is Control { DataContext: PlacementViewModel item })
@@ -184,7 +219,7 @@ namespace ThemeEditor.Views
 
                 _isDragging = true;
                 _dragStart = point.Position;
-                _dragOrigins = Vm.SelectedItems.Where(i => !i.IsLocked).Select(i => (i, i.Row, i.Col)).ToList();
+                _dragOrigins = Vm.SelectedItems.Where(i => !i.IsLocked).Select(i => (i, i.Row, i.Col, i.Bounds)).ToList();
                 e.Pointer.Capture(surface);
             }
             else
@@ -209,13 +244,27 @@ namespace ThemeEditor.Views
             int row = (int)Math.Floor(pos.Y) + 1, col = (int)Math.Floor(pos.X) + 1;
             Vm.PointerText = row >= 1 && col >= 1 && row <= Vm.DisplayHeight && col <= Vm.DisplayWidth ? $"X{row}.Y{col}" : string.Empty;
 
-            if (_isDragging && _dragOrigins != null)
+            if (_resizeItem != null)
             {
-                // Positions are whole pixels; move every selected widget by the same offset.
+                ResizeMoved(pos, e.KeyModifiers);
+            }
+            else if (_isDragging && _dragOrigins != null && _dragOrigins.Count > 0)
+            {
+                // Positions are whole pixels; every selected widget moves by the same offset.
                 int dCol = (int)Math.Round(pos.X - _dragStart.X);
                 int dRow = (int)Math.Round(pos.Y - _dragStart.Y);
-                foreach (var (item, r, c) in _dragOrigins)
+                List<SnapGuide> guides = new();
+                if (Snapping(e.KeyModifiers))
+                {
+                    var moving = Box.Union(_dragOrigins.Select(o => o.Bounds)).Offset(dCol, dRow);
+                    var snap = SnapEngine.SnapMove(moving, Vm.SnapTargets(_dragOrigins.Select(o => o.Item)), Vm.DisplayWidth, Vm.DisplayHeight, SnapThreshold);
+                    dCol += snap.Dx;
+                    dRow += snap.Dy;
+                    guides = snap.Guides;
+                }
+                foreach (var (item, r, c, _) in _dragOrigins)
                     Vm.MoveTo(item, r + dRow, c + dCol);
+                ShowGuides(guides);
             }
             else if (_isSelecting)
             {
@@ -226,15 +275,53 @@ namespace ThemeEditor.Views
                 SelectionBox.Height = rect.Height;
                 foreach (var item in Vm.Items)
                 {
-                    if (item.IsLocked) continue;
+                    if (!item.IsHitTestable) continue;
                     item.IsSelected = rect.Intersects(new Rect(item.Left, item.Top, Math.Max(1, item.Width), Math.Max(1, item.Height)));
                 }
             }
         }
 
+        private void ResizeMoved(Point pos, KeyModifiers modifiers)
+        {
+            if (Vm == null || _resizeItem == null) return;
+            bool horizontal = _resizeHandle is "E" or "SE";
+            bool vertical = _resizeHandle is "S" or "SE";
+            var start = _resizeStartBounds;
+            int width = horizontal ? Math.Max(1, start.Width + (int)Math.Round(pos.X - _dragStart.X)) : start.Width;
+            int height = vertical ? Math.Max(1, start.Height + (int)Math.Round(pos.Y - _dragStart.Y)) : start.Height;
+
+            // Shift on the corner keeps the aspect ratio.
+            if (horizontal && vertical && modifiers.HasFlag(KeyModifiers.Shift) && start.Width > 0 && start.Height > 0)
+            {
+                double scale = Math.Max((double)width / start.Width, (double)height / start.Height);
+                width = Math.Max(1, (int)Math.Round(start.Width * scale));
+                height = Math.Max(1, (int)Math.Round(start.Height * scale));
+            }
+
+            List<SnapGuide> guides = new();
+            if (Snapping(modifiers) && !modifiers.HasFlag(KeyModifiers.Shift))
+            {
+                var snap = SnapEngine.SnapResize(start with { Width = width, Height = height }, horizontal, vertical,
+                    Vm.SnapTargets(new[] { _resizeItem }), Vm.DisplayWidth, Vm.DisplayHeight, SnapThreshold);
+                width = snap.Width;
+                height = snap.Height;
+                guides = snap.Guides;
+            }
+
+            Vm.ResizeTo(_resizeItem, width, height, horizontal, vertical);
+            Vm.PointerText = $"{width} x {height} px";
+            ShowGuides(guides);
+        }
+
         private void Canvas_PointerReleased(object? sender, PointerReleasedEventArgs e)
         {
             if (Vm == null) return;
+            if (_resizeItem != null)
+            {
+                Vm.EndResize(_resizeItem);
+                _resizeItem = null;
+                _resizeHandle = null;
+            }
             if (_isDragging && _dragOrigins != null)
             {
                 var moves = _dragOrigins
@@ -251,12 +338,30 @@ namespace ThemeEditor.Views
             _isDragging = false;
             _isSelecting = false;
             _dragOrigins = null;
+            ShowGuides(new List<SnapGuide>());
             e.Pointer.Capture(null);
+        }
+
+        private void ShowGuides(List<SnapGuide> guides)
+        {
+            GuideLayer.Children.Clear();
+            if (Vm == null) return;
+            double thickness = 1 / Vm.Zoom;
+            foreach (var g in guides)
+            {
+                GuideLayer.Children.Add(new Line
+                {
+                    StartPoint = g.Vertical ? new Point(g.Position, g.From - 4) : new Point(g.From - 4, g.Position),
+                    EndPoint = g.Vertical ? new Point(g.Position, g.To + 4) : new Point(g.To + 4, g.Position),
+                    Stroke = new SolidColorBrush(Color.Parse("#FF40C0")),
+                    StrokeThickness = thickness,
+                });
+            }
         }
 
         private void Canvas_PointerExited(object? sender, PointerEventArgs e)
         {
-            if (Vm != null && !_isDragging && !_isSelecting) Vm.PointerText = string.Empty;
+            if (Vm != null && !_isDragging && !_isSelecting && _resizeItem == null) Vm.PointerText = string.Empty;
         }
 
         private void Canvas_PointerWheelChanged(object? sender, PointerWheelEventArgs e)
@@ -284,6 +389,95 @@ namespace ThemeEditor.Views
             }
             double fit = Math.Min((viewport.Width - 56) / Vm.DisplayWidth, (viewport.Height - 56) / Vm.DisplayHeight);
             Vm.Zoom = Math.Clamp(Math.Floor(fit * 4) / 4, 0.5, 6);
+        }
+
+        // ------------------------------------------------------------------
+        // Panels
+        // ------------------------------------------------------------------
+
+        private void OutlineRow_PointerPressed(object? sender, PointerPressedEventArgs e)
+        {
+            if (Vm == null || sender is not Control { DataContext: PlacementViewModel item }) return;
+            if (e.Source is Visual v && v.FindAncestorOfType<Avalonia.Controls.Primitives.ToggleButton>(includeSelf: true) != null) return;
+            if (!item.IsHitTestable) return;
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+            {
+                item.IsSelected = !item.IsSelected;
+                Vm.SelectedItem = item.IsSelected ? item : Vm.SelectedItems.LastOrDefault();
+            }
+            else
+            {
+                Vm.SelectOnly(item);
+            }
+            e.Handled = true;
+        }
+
+        private async void NameBox_KeyDown(object? sender, KeyEventArgs e)
+        {
+            if (sender is not TextBox box) return;
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                await CommitRename(box);
+                DisplaySurface.Focus();
+            }
+            else if (e.Key == Key.Escape && box.DataContext is PlacementViewModel item)
+            {
+                box.Text = item.Name;
+                e.Handled = true;
+                DisplaySurface.Focus();
+            }
+        }
+
+        private async void NameBox_LostFocus(object? sender, RoutedEventArgs e)
+        {
+            if (sender is TextBox box) await CommitRename(box);
+        }
+
+        private async Task CommitRename(TextBox box)
+        {
+            if (Vm == null || box.DataContext is not PlacementViewModel item) return;
+            var text = box.Text ?? string.Empty;
+            if (text == item.Name) return;
+            var error = Vm.Rename(item, text);
+            if (error != null)
+            {
+                box.Text = item.Name;
+                await Dialogs.ShowMessageAsync(this, "Rename widget", error);
+            }
+        }
+
+        private void AddProperty_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+        {
+            if (Vm == null || sender is not ComboBox box || box.SelectedItem is not PropertyDefinition def) return;
+            box.SelectedItem = null;
+            Vm.AddPropertyCommand.Execute(def);
+        }
+
+        private async void BrowseFile_Click(object? sender, RoutedEventArgs e)
+        {
+            if (Vm == null || sender is not Control { DataContext: PropertyViewModel property }) return;
+            bool font = property.Kind == PropertyKind.Font;
+
+            IStorageFolder? start = null;
+            if (Vm.WorkspaceRoot != null)
+            {
+                var folder = font ? System.IO.Path.Combine(Vm.WorkspaceRoot, "fonts") : System.IO.Path.GetDirectoryName(Vm.FilePath) ?? Vm.WorkspaceRoot;
+                if (System.IO.Directory.Exists(folder))
+                    start = await StorageProvider.TryGetFolderFromPathAsync(folder);
+            }
+
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = font ? "Choose a font" : "Choose an image",
+                AllowMultiple = false,
+                SuggestedStartLocation = start,
+                FileTypeFilter = font
+                    ? new[] { new FilePickerFileType("Fonts") { Patterns = new[] { "*.ttf", "*.otf", "*.ttc" } } }
+                    : new[] { new FilePickerFileType("Images") { Patterns = new[] { "*.png", "*.jpg", "*.jpeg", "*.gif", "*.bmp" } } },
+            });
+            var path = files.Count > 0 ? files[0].TryGetLocalPath() : null;
+            if (path != null) Vm.SetFileProperty(property, path);
         }
     }
 }

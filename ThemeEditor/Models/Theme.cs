@@ -7,43 +7,45 @@ using System.Text.RegularExpressions;
 
 namespace ThemeEditor.Models
 {
-    /// <summary>One widget position inside a layout: <c>X16.Y6 'CPU'</c>.</summary>
+    /// <summary>
+    /// One widget position inside a layout: <c>X16.Y6 'CPU'</c>. Row, column
+    /// and layer are read from the config line every time, so they stay right
+    /// after edits and undo.
+    /// </summary>
     public sealed class LayoutPlacement
     {
-        internal LayoutPlacement(ConfigEntry entry, int layer, int row, int col, bool rowColStyle)
-        {
-            Entry = entry;
-            Layer = layer;
-            Row = row;
-            Col = col;
-            RowColStyle = rowColStyle;
-        }
+        internal LayoutPlacement(ConfigEntry entry) { Entry = entry; }
 
         public ConfigEntry Entry { get; }
-        public int Layer { get; }
+
+        /// <summary>Layer from the enclosing <c>Layer N</c> block; old style Row/Col keys directly in the layout are layer 1.</summary>
+        public int Layer =>
+            Entry.Parent is { } p && p.Is("Layer") && int.TryParse(p.Name, out int layer) ? layer : 1;
 
         /// <summary>1-based row as written in the config (lcd4linux draws at Row - 1).</summary>
-        public int Row { get; internal set; }
+        public int Row => ParseKey().Row;
 
         /// <summary>1-based column as written in the config (lcd4linux draws at Col - 1).</summary>
-        public int Col { get; internal set; }
+        public int Col => ParseKey().Col;
 
         /// <summary>True for the older <c>Row1.Col1</c> key style.</summary>
-        public bool RowColStyle { get; }
+        public bool RowColStyle => Theme.RowColKey.IsMatch(Entry.Key);
 
         public string WidgetName => ConfigDocument.Unquote(Entry.Value);
+
+        private (int Row, int Col) ParseKey()
+        {
+            var m = Theme.XyKey.Match(Entry.Key);
+            if (!m.Success) m = Theme.RowColKey.Match(Entry.Key);
+            return m.Success ? (int.Parse(m.Groups[2].Value), int.Parse(m.Groups[4].Value)) : (1, 1);
+        }
 
         internal string FormatKey(int row, int col)
         {
             // Keep the case the author used for the X/Y or Row/Col letters.
-            var key = Entry.Key;
-            if (RowColStyle)
-            {
-                var m = Theme.RowColKey.Match(key);
-                return $"{m.Groups[1].Value}{row}.{m.Groups[3].Value}{col}";
-            }
-            var xy = Theme.XyKey.Match(key);
-            return $"{xy.Groups[1].Value}{row}.{xy.Groups[3].Value}{col}";
+            var m = Theme.XyKey.Match(Entry.Key);
+            if (!m.Success) m = Theme.RowColKey.Match(Entry.Key);
+            return $"{m.Groups[1].Value}{row}.{m.Groups[3].Value}{col}";
         }
     }
 
@@ -56,20 +58,27 @@ namespace ThemeEditor.Models
         internal static readonly Regex XyKey = new(@"^([Xx])(\d+)\.([Yy])(\d+)$", RegexOptions.Compiled);
         internal static readonly Regex RowColKey = new(@"^([Rr]ow)(\d+)\.([Cc]ol)(\d+)$", RegexOptions.Compiled);
 
+        /// <summary>Allowed section names, from validchars() in cfg.c.</summary>
+        public static readonly Regex ValidName = new(@"^[A-Za-z0-9_][A-Za-z0-9_.\-]*$", RegexOptions.Compiled);
+
+        private readonly Dictionary<ConfigEntry, LayoutPlacement> _placementCache = new();
+
         private Theme(ConfigDocument document, string? filePath, string workspaceRoot, bool hasBom)
         {
             Document = document;
             FilePath = filePath;
             WorkspaceRoot = workspaceRoot;
             HasBom = hasBom;
-            Placements = ReadPlacements();
+            ReadPlacements();
+            // Subscribed before any view model, so placements are current when they react.
+            Document.Changed += (_, e) => { if (e.Structural) ReadPlacements(); };
         }
 
         public ConfigDocument Document { get; }
         public string? FilePath { get; set; }
         public string WorkspaceRoot { get; }
         public bool HasBom { get; }
-        public List<LayoutPlacement> Placements { get; }
+        public List<LayoutPlacement> Placements { get; } = new();
 
         public static Theme Load(string filePath)
         {
@@ -131,6 +140,14 @@ namespace ThemeEditor.Models
             return null;
         }
 
+        /// <summary>Turns a picked file into the path lcd4linux expects: relative to the workspace when possible.</summary>
+        public string ToConfigPath(string fullPath)
+        {
+            var relative = Path.GetRelativePath(WorkspaceRoot, fullPath);
+            if (relative.StartsWith("..") || Path.IsPathRooted(relative)) return fullPath.Replace('\\', '/');
+            return relative.Replace('\\', '/');
+        }
+
         // ------------------------------------------------------------------
         // Sections
         // ------------------------------------------------------------------
@@ -167,39 +184,36 @@ namespace ThemeEditor.Models
         // Layout placements (mirrors layout_init() in layout.c)
         // ------------------------------------------------------------------
 
-        private List<LayoutPlacement> ReadPlacements()
+        private void ReadPlacements()
         {
-            var result = new List<LayoutPlacement>();
+            Placements.Clear();
+            var live = new HashSet<ConfigEntry>();
             var layout = Layout;
-            if (layout == null) return result;
-
-            foreach (var node in layout.Children)
+            if (layout != null)
             {
-                if (node is ConfigSection layer && layer.Is("Layer") && int.TryParse(layer.Name, out int layerIndex))
+                foreach (var node in layout.Children)
                 {
-                    foreach (var entry in layer.Entries)
-                        AddPlacement(result, entry, layerIndex);
-                }
-                else if (node is ConfigEntry entry && RowColKey.IsMatch(entry.Key))
-                {
-                    // Old style "Row1.Col1" directly inside the layout is layer 1.
-                    AddPlacement(result, entry, 1);
+                    if (node is ConfigSection layer && layer.Is("Layer") && int.TryParse(layer.Name, out _))
+                    {
+                        foreach (var entry in layer.Entries)
+                            if (XyKey.IsMatch(entry.Key) || RowColKey.IsMatch(entry.Key))
+                                Placements.Add(GetPlacement(entry, live));
+                    }
+                    else if (node is ConfigEntry entry && RowColKey.IsMatch(entry.Key))
+                    {
+                        // Old style "Row1.Col1" directly inside the layout is layer 1.
+                        Placements.Add(GetPlacement(entry, live));
+                    }
                 }
             }
-            return result;
         }
 
-        private static void AddPlacement(List<LayoutPlacement> result, ConfigEntry entry, int layer)
+        private LayoutPlacement GetPlacement(ConfigEntry entry, HashSet<ConfigEntry> live)
         {
-            var xy = XyKey.Match(entry.Key);
-            if (xy.Success)
-            {
-                result.Add(new LayoutPlacement(entry, layer, int.Parse(xy.Groups[2].Value), int.Parse(xy.Groups[4].Value), false));
-                return;
-            }
-            var rc = RowColKey.Match(entry.Key);
-            if (rc.Success)
-                result.Add(new LayoutPlacement(entry, layer, int.Parse(rc.Groups[2].Value), int.Parse(rc.Groups[4].Value), true));
+            live.Add(entry);
+            if (!_placementCache.TryGetValue(entry, out var p))
+                _placementCache[entry] = p = new LayoutPlacement(entry);
+            return p;
         }
 
         public void MovePlacement(LayoutPlacement placement, int row, int col)
@@ -207,9 +221,104 @@ namespace ThemeEditor.Models
             row = Math.Max(1, row);
             col = Math.Max(1, col);
             if (placement.Row == row && placement.Col == col) return;
-            placement.Row = row;
-            placement.Col = col;
             Document.SetKey(placement.Entry, placement.FormatKey(row, col));
+        }
+
+        // ------------------------------------------------------------------
+        // Structural edits that keep widgets and layout in sync
+        // ------------------------------------------------------------------
+
+        /// <summary>A free widget name based on <paramref name="baseName"/>: CPU, CPU_2, CPU_3...</summary>
+        public string UniqueWidgetName(string baseName)
+        {
+            baseName = Regex.Replace(baseName, @"[^A-Za-z0-9_.\-]", "_");
+            if (baseName.Length == 0 || !ValidName.IsMatch(baseName)) baseName = "Widget";
+            var stem = Regex.Replace(baseName, @"_\d+$", string.Empty);
+            if (FindWidget(baseName) == null) return baseName;
+            for (int i = 2; ; i++)
+            {
+                var candidate = $"{stem}_{i}";
+                if (FindWidget(candidate) == null) return candidate;
+            }
+        }
+
+        /// <summary>Adds a widget block after the last existing widget.</summary>
+        public ConfigSection AddWidget(string name, IEnumerable<(string Key, string Value)> entries)
+        {
+            var last = Widgets.LastOrDefault();
+            return Document.AddSection(Document.Root, "Widget", name, entries, after: last,
+                before: last == null ? Document.Root.Sections.FirstOrDefault(s => s.Is("Layout")) : null);
+        }
+
+        public ConfigSection DuplicateWidget(ConfigSection widget, string newName) =>
+            Document.DuplicateSection(widget, newName);
+
+        /// <summary>Places a widget on a layer of the active layout, creating the layout or layer when needed.</summary>
+        public LayoutPlacement AddPlacement(string widgetName, int layer, int row, int col)
+        {
+            var layerSection = EnsureLayer(layer);
+            // Match the key style the theme already uses.
+            var sample = Placements.FirstOrDefault(p => !p.RowColStyle);
+            string x = "X", y = "Y";
+            if (sample != null)
+            {
+                var m = XyKey.Match(sample.Entry.Key);
+                x = m.Groups[1].Value;
+                y = m.Groups[3].Value;
+            }
+            var entry = Document.AddEntry(layerSection, $"{x}{Math.Max(1, row)}.{y}{Math.Max(1, col)}", $"'{widgetName}'");
+            return Placements.First(p => p.Entry == entry);
+        }
+
+        public void RemovePlacement(LayoutPlacement placement) => Document.RemoveEntry(placement.Entry);
+
+        public void RemoveWidget(ConfigSection widget) => Document.RemoveSection(widget);
+
+        /// <summary>True when any layout (not just the active one) places the widget.</summary>
+        public bool IsPlaced(string widgetName) =>
+            AllLayoutEntries().Any(e => string.Equals(ConfigDocument.Unquote(e.Value), widgetName, StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>Renames a widget and every layout entry that refers to it.</summary>
+        public void RenameWidget(ConfigSection widget, string newName)
+        {
+            var oldName = widget.Name;
+            var references = AllLayoutEntries()
+                .Where(e => string.Equals(ConfigDocument.Unquote(e.Value), oldName, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            Document.RenameSection(widget, newName);
+            foreach (var entry in references)
+            {
+                var v = entry.Value;
+                char q = v.Length > 0 && (v[0] == '\'' || v[0] == '"') ? v[0] : '\'';
+                Document.SetValue(entry, $"{q}{newName}{q}");
+            }
+        }
+
+        /// <summary>Moves a placement into another layer block, creating it when needed.</summary>
+        public void SetPlacementLayer(LayoutPlacement placement, int layer)
+        {
+            if (placement.Layer == layer && placement.Entry.Parent?.Is("Layer") == true) return;
+            var target = EnsureLayer(layer);
+            Document.MoveEntry(placement.Entry, target);
+        }
+
+        private IEnumerable<ConfigEntry> AllLayoutEntries() =>
+            Document.Root.SectionsOfType("Layout").SelectMany(l =>
+                l.Entries.Concat(l.SectionsOfType("Layer").SelectMany(s => s.Entries)))
+            .Where(e => XyKey.IsMatch(e.Key) || RowColKey.IsMatch(e.Key));
+
+        private ConfigSection EnsureLayer(int layer)
+        {
+            var layout = Layout ?? Document.AddSection(Document.Root, "Layout", "layout", Array.Empty<(string, string)>());
+            var existing = layout.SectionsOfType("Layer").FirstOrDefault(s => int.TryParse(s.Name, out int n) && n == layer);
+            if (existing != null) return existing;
+
+            // Keep layer blocks in numeric order.
+            var next = layout.SectionsOfType("Layer")
+                .Where(s => int.TryParse(s.Name, out int n) && n > layer)
+                .OrderBy(s => int.Parse(s.Name))
+                .FirstOrDefault();
+            return Document.AddSection(layout, "Layer", layer.ToString(), Array.Empty<(string, string)>(), before: next);
         }
     }
 }
