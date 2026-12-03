@@ -44,8 +44,10 @@
 #include <unistd.h>
 
 #ifdef __FreeBSD__
+#include <sys/param.h>
 #include <sys/types.h>
 #include <sys/sysctl.h>
+#include <vm/vm_param.h>        /* struct xswdev */
 #endif
 
 #include "debug.h"
@@ -74,7 +76,6 @@ static int parse_meminfo(void)
         unsigned int v_free, v_inactive, v_active;
         size_t len;
         char val[32];
-        int total_swap, used_swap;
 
         pagesize = getpagesize();
 
@@ -110,16 +111,33 @@ static int parse_meminfo(void)
         /* No separate buffer cache on FreeBSD */
         hash_put(&MemInfo, "Buffers", "0");
 
-        /* Swap info via vm.swap_total (bytes) */
-        len = sizeof(total_swap);
-        if (sysctlbyname("vm.swap_total", &total_swap, &len, NULL, 0) == 0) {
-            snprintf(val, sizeof(val), "%d", total_swap / 1024);
-            hash_put(&MemInfo, "SwapTotal", val);
-        }
+        /* Swap: sum every device in vm.swap_info, the same source swapinfo(8)
+         * and top(1) use. Sizes are in pages. vm.swap_reserved is not usage
+         * (it counts reservations), so it can't give SwapFree. */
+        {
+            int mib[16];
+            size_t miblen = sizeof(mib) / sizeof(mib[0]);
+            unsigned long long swap_pages = 0, swap_used = 0;
 
-        len = sizeof(used_swap);
-        if (sysctlbyname("vm.swap_reserved", &used_swap, &len, NULL, 0) == 0) {
-            snprintf(val, sizeof(val), "%d", (total_swap - used_swap) / 1024);
+            if (sysctlnametomib("vm.swap_info", mib, &miblen) == 0 && miblen < sizeof(mib) / sizeof(mib[0])) {
+                struct xswdev xsw;
+                int n;
+
+                for (n = 0;; n++) {
+                    mib[miblen] = n;
+                    len = sizeof(xsw);
+                    if (sysctl(mib, miblen + 1, &xsw, &len, NULL, 0) < 0)
+                        break;  /* ENOENT after the last device */
+                    if (xsw.xsw_version != XSWDEV_VERSION)
+                        break;
+                    swap_pages += (unsigned long long) xsw.xsw_nblks;
+                    swap_used += (unsigned long long) xsw.xsw_used;
+                }
+            }
+
+            snprintf(val, sizeof(val), "%llu", swap_pages * pagesize / 1024);
+            hash_put(&MemInfo, "SwapTotal", val);
+            snprintf(val, sizeof(val), "%llu", (swap_pages - swap_used) * pagesize / 1024);
             hash_put(&MemInfo, "SwapFree", val);
         }
     }
