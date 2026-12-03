@@ -380,15 +380,15 @@
   <section class="install" id="install">
     <div class="section-header reveal">
       <h2>Installation</h2>
-      <p>One-line setup for your package manager</p>
+      <p>One-line setup for your package manager, served from <a href="https://packages.alejandro.md">packages.alejandro.md</a>. Already using the old amd989.github.io repository? It stopped at v0.15.1; run the setup line again to switch.</p>
     </div>
 
     <div class="reveal">
       <div class="terminal">
         <div class="terminal-bar">
-<span class="terminal-title">apt &mdash; Debian, Ubuntu, Mint</span>
+<span class="terminal-title">apt &mdash; Debian, Raspberry Pi OS (bookworm, trixie)</span>
         </div>
-        <pre><code><span class="prompt">$ </span><span class="cmd">curl -fsSL https://amd989.github.io/lcd4linux-ax206/setup-apt.sh | sudo bash</span>
+        <pre><code><span class="prompt">$ </span><span class="cmd">curl -fsSL https://packages.alejandro.md/setup.sh | sudo sh</span>
 <span class="prompt">$ </span><span class="cmd">sudo apt install lcd4linux-ax206</span>
 <span class="prompt">$ </span><span class="cmd">sudo apt install lcd4linux-ax206-themes</span>  <span class="comment"># optional</span></code></pre>
       </div>
@@ -397,9 +397,20 @@
     <div class="reveal">
       <div class="terminal">
         <div class="terminal-bar">
+<span class="terminal-title">apt &mdash; Ubuntu, Mint and other derivatives</span>
+        </div>
+        <pre><code><span class="prompt">$ </span><span class="cmd">sudo curl -fsSL https://packages.alejandro.md/gpg.key -o /usr/share/keyrings/alejandro-md.asc</span>
+<span class="prompt">$ </span><span class="cmd">echo "deb [signed-by=/usr/share/keyrings/alejandro-md.asc] https://packages.alejandro.md/deb stable main" | sudo tee /etc/apt/sources.list.d/alejandro-md.list</span>
+<span class="prompt">$ </span><span class="cmd">sudo apt update &amp;&amp; sudo apt install lcd4linux-ax206</span></code></pre>
+      </div>
+    </div>
+
+    <div class="reveal">
+      <div class="terminal">
+        <div class="terminal-bar">
 <span class="terminal-title">dnf / yum &mdash; RHEL, Rocky Linux, Fedora</span>
         </div>
-        <pre><code><span class="prompt">$ </span><span class="cmd">curl -fsSL https://amd989.github.io/lcd4linux-ax206/setup-rpm.sh | sudo bash</span>
+        <pre><code><span class="prompt">$ </span><span class="cmd">curl -fsSL https://packages.alejandro.md/setup.sh | sudo sh</span>
 <span class="prompt">$ </span><span class="cmd">sudo dnf install lcd4linux-ax206</span>
 <span class="prompt">$ </span><span class="cmd">sudo dnf install lcd4linux-ax206-themes</span>  <span class="comment"># optional</span></code></pre>
       </div>
@@ -410,9 +421,9 @@
         <div class="terminal-bar">
 <span class="terminal-title">pkg &mdash; FreeBSD, OPNsense, pfSense</span>
         </div>
-        <pre><code><span class="prompt">$ </span><span class="cmd">curl -fsSL https://amd989.github.io/lcd4linux-ax206/setup-pkg.sh | sudo sh</span>
-<span class="prompt">$ </span><span class="cmd">sudo pkg install lcd4linux-ax206</span>
-<span class="prompt">$ </span><span class="cmd">sudo pkg install lcd4linux-ax206-themes</span>  <span class="comment"># optional</span></code></pre>
+        <pre><code><span class="prompt"># </span><span class="cmd">fetch -qo - https://packages.alejandro.md/setup.sh | sh</span>
+<span class="prompt"># </span><span class="cmd">pkg install lcd4linux-ax206</span>
+<span class="prompt"># </span><span class="cmd">pkg install lcd4linux-ax206-themes</span>  <span class="comment"># optional</span></code></pre>
       </div>
     </div>
   </section>
