@@ -5,10 +5,12 @@
     <Nullable>enable</Nullable>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <!-- Release builds pass -p:Version from the tag; anything else is a development build. -->
+    <Version>0.0.0-dev</Version>
   </PropertyGroup>
 
   <ItemGroup>
-    <Folder Include="Models\" />
+    <InternalsVisibleTo Include="ThemeEditor.Tests" />
     <AvaloniaResource Include="Assets\**" />
   </ItemGroup>
 
@@ -24,5 +26,9 @@
       <PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
     </PackageReference>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.2.1" />
+    <!-- Same version Avalonia.Skia ships with; used to render widgets the way lcd4linux does. -->
+    <PackageReference Include="SkiaSharp" Version="2.88.9" />
+    <!-- Avalonia.FreeDesktop pulls in 0.21.2, which has GHSA-xrw6-gwf8-vvr9; 0.21.3 is the patched release. -->
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.21.3" />
   </ItemGroup>
 </Project>

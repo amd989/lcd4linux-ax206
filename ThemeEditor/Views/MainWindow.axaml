@@ -1,255 +1,553 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:ThemeEditor.ViewModels"
+        xmlns:m="using:ThemeEditor.Models"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
+        mc:Ignorable="d" d:DesignWidth="1400" d:DesignHeight="800"
         x:Class="ThemeEditor.Views.MainWindow"
+        x:Name="Root"
         x:DataType="vm:MainWindowViewModel"
         Icon="/Assets/avalonia-logo.ico"
-        Title="LCD4Linux Theme Editor"
-        Background="#1B1B1F"
-        KeyDown="Window_KeyDown">
+        Title="{Binding Title}"
+        Width="1400" Height="860" MinWidth="1000" MinHeight="600"
+        Background="#1B1B1F">
 
     <Design.DataContext>
         <vm:MainWindowViewModel/>
     </Design.DataContext>
 
+    <Window.KeyBindings>
+        <KeyBinding Gesture="Ctrl+Z" Command="{Binding UndoCommand}" />
+        <KeyBinding Gesture="Ctrl+Y" Command="{Binding RedoCommand}" />
+        <KeyBinding Gesture="Ctrl+Shift+Z" Command="{Binding RedoCommand}" />
+    </Window.KeyBindings>
+
+    <Window.Resources>
+        <StreamGeometry x:Key="EyeIcon">M12 5C7 5 2.7 8.1 1 12c1.7 3.9 6 7 11 7s9.3-3.1 11-7c-1.7-3.9-6-7-11-7zm0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8z</StreamGeometry>
+        <StreamGeometry x:Key="LockIcon">M17 9h-1V7A4 4 0 0 0 8 7v2H7a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2zm-7-2a2 2 0 0 1 4 0v2h-4V7z</StreamGeometry>
+        <!-- Align and distribute icons on a 24 px grid. Even-odd fill, so a guide line
+             that crosses a bar shows as a gap through it. -->
+        <StreamGeometry x:Key="AlignLeftIcon">M3 2h2v20H3z M7 5h14v5H7z M7 14h8v5H7z</StreamGeometry>
+        <StreamGeometry x:Key="AlignCenterXIcon">M11 2h2v20h-2z M4 5h16v5H4z M7 14h10v5H7z</StreamGeometry>
+        <StreamGeometry x:Key="AlignRightIcon">M19 2h2v20h-2z M3 5h14v5H3z M9 14h8v5H9z</StreamGeometry>
+        <StreamGeometry x:Key="AlignTopIcon">M2 3h20v2H2z M5 7h5v14H5z M14 7h5v8h-5z</StreamGeometry>
+        <StreamGeometry x:Key="AlignCenterYIcon">M2 11h20v2H2z M5 4h5v16H5z M14 7h5v10h-5z</StreamGeometry>
+        <StreamGeometry x:Key="AlignBottomIcon">M2 19h20v2H2z M5 3h5v14H5z M14 9h5v8h-5z</StreamGeometry>
+        <StreamGeometry x:Key="DistributeHIcon">M2 3h2v18H2z M20 3h2v18h-2z M9 6h6v12H9z</StreamGeometry>
+        <StreamGeometry x:Key="DistributeVIcon">M3 2h18v2H3z M3 20h18v2H3z M6 9h12v6H6z</StreamGeometry>
+    </Window.Resources>
+
     <Window.Styles>
-        <!-- Toolbar buttons -->
         <Style Selector="Button.toolbar">
-            <Setter Property="Background" Value="#0D7377" />
-            <Setter Property="Foreground" Value="#FFFFFF" />
+            <Setter Property="Background" Value="#2E2E3A" />
+            <Setter Property="Foreground" Value="#E0E0EA" />
             <Setter Property="CornerRadius" Value="4" />
-            <Setter Property="Padding" Value="14,6" />
-            <Setter Property="FontSize" Value="13" />
-            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Padding" Value="10,5" />
+            <Setter Property="FontSize" Value="12" />
             <Setter Property="BorderThickness" Value="0" />
         </Style>
         <Style Selector="Button.toolbar:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#3C3C4C" />
+        </Style>
+        <Style Selector="Button.toolbar.primary">
+            <Setter Property="Background" Value="#0D7377" />
+            <Setter Property="Foreground" Value="#FFFFFF" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="Button.toolbar.primary:pointerover /template/ ContentPresenter">
             <Setter Property="Background" Value="#0FA4A9" />
         </Style>
-        <Style Selector="Button.toolbar:pressed /template/ ContentPresenter">
-            <Setter Property="Background" Value="#0A5C5F" />
+        <Style Selector="Button.icon">
+            <Setter Property="Padding" Value="6,5" />
+            <Setter Property="MinWidth" Value="30" />
+            <Setter Property="FontFamily" Value="Consolas,Menlo,monospace" />
+        </Style>
+        <Style Selector="Button.icon PathIcon">
+            <Setter Property="Width" Value="16" />
+            <Setter Property="Height" Value="16" />
+        </Style>
+        <Style Selector="TextBlock.toolbar-label">
+            <Setter Property="Foreground" Value="#8888A0" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Border.toolbar-separator">
+            <Setter Property="Width" Value="1" />
+            <Setter Property="Background" Value="#3A3A48" />
+            <Setter Property="Margin" Value="4,2" />
         </Style>
 
-        <!-- Property panel labels -->
+        <Style Selector="TextBlock.panel-title">
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Foreground" Value="#D0D0E0" />
+        </Style>
         <Style Selector="TextBlock.prop-label">
             <Setter Property="Foreground" Value="#A0A0B0" />
             <Setter Property="FontSize" Value="12" />
             <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
         </Style>
-
-        <!-- Property panel section header -->
+        <Style Selector="TextBlock.prop-label.unknown">
+            <Setter Property="Foreground" Value="#C08060" />
+        </Style>
         <Style Selector="TextBlock.section-header">
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="FontSize" Value="11" />
             <Setter Property="Foreground" Value="#60C0C4" />
-            <Setter Property="Margin" Value="0,2,0,4" />
+            <Setter Property="Margin" Value="4,8,0,4" />
         </Style>
-
-        <!-- Property row hover -->
         <Style Selector="Border.prop-row">
             <Setter Property="CornerRadius" Value="4" />
-            <Setter Property="Padding" Value="8,4" />
-            <Setter Property="Margin" Value="4,1" />
+            <Setter Property="Padding" Value="6,3" />
+            <Setter Property="Margin" Value="2,1" />
             <Setter Property="Background" Value="Transparent" />
         </Style>
         <Style Selector="Border.prop-row:pointerover">
             <Setter Property="Background" Value="#18FFFFFF" />
         </Style>
+        <Style Selector="Button.remove">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#707088" />
+            <Setter Property="Padding" Value="4,0" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Opacity" Value="0" />
+        </Style>
+        <Style Selector="Border.prop-row:pointerover Button.remove">
+            <Setter Property="Opacity" Value="1" />
+        </Style>
+
+        <!-- Widget list -->
+        <Style Selector="Border.outline-row">
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Padding" Value="6,2" />
+            <Setter Property="Margin" Value="4,0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Border.outline-row:pointerover">
+            <Setter Property="Background" Value="#18FFFFFF" />
+        </Style>
+        <Style Selector="Border.outline-row.selected">
+            <Setter Property="Background" Value="#40FFB020" />
+        </Style>
+        <Style Selector="ToggleButton.outline-toggle">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Padding" Value="3" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Width" Value="22" />
+            <Setter Property="Height" Value="20" />
+            <Setter Property="Foreground" Value="#505064" />
+        </Style>
+        <Style Selector="ToggleButton.outline-toggle /template/ ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="ToggleButton.outline-toggle:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#20FFFFFF" />
+        </Style>
+        <Style Selector="ToggleButton.outline-toggle:checked /template/ ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <!-- Color the icon itself: the Fluent template would otherwise force white. -->
+        <Style Selector="ToggleButton.outline-toggle PathIcon">
+            <Setter Property="Foreground" Value="#4A4A5C" />
+        </Style>
+        <Style Selector="ToggleButton.outline-toggle:pointerover PathIcon">
+            <Setter Property="Foreground" Value="#A0A0B8" />
+        </Style>
+        <Style Selector="ToggleButton.outline-toggle:checked PathIcon">
+            <Setter Property="Foreground" Value="#FFB020" />
+        </Style>
+
+        <!-- Widget boxes on the canvas -->
+        <Style Selector="Border.widget">
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="Border.widget.outlined">
+            <Setter Property="BorderBrush" Value="#5000D0D0" />
+        </Style>
+        <Style Selector="Border.widget:pointerover">
+            <Setter Property="BorderBrush" Value="#C000E8E8" />
+        </Style>
+        <Style Selector="Border.widget.unsupported">
+            <Setter Property="Background" Value="#40808090" />
+            <Setter Property="BorderBrush" Value="#A0A0B0" />
+        </Style>
+        <Style Selector="Border.widget.warning">
+            <Setter Property="BorderBrush" Value="#FF4040" />
+        </Style>
+        <Style Selector="Border.widget.selected">
+            <Setter Property="BorderBrush" Value="#FFB020" />
+        </Style>
+        <Style Selector="Border.handle">
+            <Setter Property="Background" Value="#FFB020" />
+            <Setter Property="BorderBrush" Value="#1B1B1F" />
+        </Style>
     </Window.Styles>
 
-    <Grid RowDefinitions="Auto, *">
+    <DockPanel>
         <!-- Toolbar -->
-        <Border Grid.Row="0" Background="#252530" BorderBrush="#3A3A48" BorderThickness="0,0,0,1"
-                Padding="12,8">
-            <Grid ColumnDefinitions="Auto, *, Auto">
-                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8">
-                    <Button Classes="toolbar" Content="Load Theme" Click="LoadTheme_Click" />
-                    <Button Classes="toolbar" Content="Save Theme" Command="{Binding SaveCommand}" />
-                    <Button Classes="toolbar" Content="About" Click="About_Click" />
+        <Border DockPanel.Dock="Top" Background="#252530" BorderBrush="#3A3A48" BorderThickness="0,0,0,1" Padding="10,7">
+            <DockPanel LastChildFill="False">
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="5">
+                    <Button Classes="toolbar primary" Content="Open" Click="Open_Click" ToolTip.Tip="Open a theme (Ctrl+O)" />
+                    <Button Classes="toolbar" Content="Save" Click="Save_Click" IsEnabled="{Binding HasTheme}" ToolTip.Tip="Save (Ctrl+S)" />
+                    <Button Classes="toolbar" Content="Save As" Click="SaveAs_Click" IsEnabled="{Binding HasTheme}" ToolTip.Tip="Save to a new file (Ctrl+Shift+S)" />
+                    <Border Classes="toolbar-separator" />
+                    <Button Classes="toolbar" Content="Undo" Command="{Binding UndoCommand}" ToolTip.Tip="Undo (Ctrl+Z)" />
+                    <Button Classes="toolbar" Content="Redo" Command="{Binding RedoCommand}" ToolTip.Tip="Redo (Ctrl+Y)" />
+                    <Border Classes="toolbar-separator" />
+                    <Button Classes="toolbar" Content="Add widget ▾" IsEnabled="{Binding HasTheme}" ToolTip.Tip="Add a new widget to the layout">
+                        <Button.Flyout>
+                            <MenuFlyout Placement="BottomEdgeAlignedLeft" ItemsSource="{Binding CreatableClasses}">
+                                <MenuFlyout.ItemContainerTheme>
+                                    <ControlTheme TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}" x:DataType="x:String">
+                                        <Setter Property="Header" Value="{Binding}" />
+                                        <Setter Property="Command" Value="{Binding #Root.((vm:MainWindowViewModel)DataContext).AddWidgetCommand}" />
+                                        <Setter Property="CommandParameter" Value="{Binding}" />
+                                    </ControlTheme>
+                                </MenuFlyout.ItemContainerTheme>
+                            </MenuFlyout>
+                        </Button.Flyout>
+                    </Button>
+                    <Button Classes="toolbar" Content="Duplicate" Command="{Binding DuplicateSelectionCommand}" IsEnabled="{Binding HasEditableSelection}" ToolTip.Tip="Duplicate the selected widgets (Ctrl+D)" />
+                    <Button Classes="toolbar" Content="Delete" Command="{Binding DeleteSelectionCommand}" IsEnabled="{Binding HasEditableSelection}" ToolTip.Tip="Delete the selected widgets (Del)" />
+                    <Border Classes="toolbar-separator" />
+                    <StackPanel Orientation="Horizontal" Spacing="2" IsEnabled="{Binding CanAlign}">
+                        <Button Classes="toolbar icon" Command="{Binding AlignCommand}" CommandParameter="Left" ToolTip.Tip="Align left edges"><PathIcon Data="{StaticResource AlignLeftIcon}" /></Button>
+                        <Button Classes="toolbar icon" Command="{Binding AlignCommand}" CommandParameter="CenterX" ToolTip.Tip="Align horizontal centers"><PathIcon Data="{StaticResource AlignCenterXIcon}" /></Button>
+                        <Button Classes="toolbar icon" Command="{Binding AlignCommand}" CommandParameter="Right" ToolTip.Tip="Align right edges"><PathIcon Data="{StaticResource AlignRightIcon}" /></Button>
+                        <Button Classes="toolbar icon" Command="{Binding AlignCommand}" CommandParameter="Top" ToolTip.Tip="Align top edges"><PathIcon Data="{StaticResource AlignTopIcon}" /></Button>
+                        <Button Classes="toolbar icon" Command="{Binding AlignCommand}" CommandParameter="CenterY" ToolTip.Tip="Align vertical centers"><PathIcon Data="{StaticResource AlignCenterYIcon}" /></Button>
+                        <Button Classes="toolbar icon" Command="{Binding AlignCommand}" CommandParameter="Bottom" ToolTip.Tip="Align bottom edges"><PathIcon Data="{StaticResource AlignBottomIcon}" /></Button>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="2" IsEnabled="{Binding CanDistribute}">
+                        <Button Classes="toolbar icon" Command="{Binding DistributeCommand}" CommandParameter="Horizontal" ToolTip.Tip="Distribute horizontally with equal gaps"><PathIcon Data="{StaticResource DistributeHIcon}" /></Button>
+                        <Button Classes="toolbar icon" Command="{Binding DistributeCommand}" CommandParameter="Vertical" ToolTip.Tip="Distribute vertically with equal gaps"><PathIcon Data="{StaticResource DistributeVIcon}" /></Button>
+                    </StackPanel>
                 </StackPanel>
 
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <TextBlock Text="Zoom" VerticalAlignment="Center" Foreground="#8888A0" FontSize="12" />
-                    <Slider Minimum="0.5" Maximum="3.0" Value="{Binding Zoom}" Width="140"
-                            TickFrequency="0.1" IsSnapToTickEnabled="True" />
-                    <TextBlock Text="{Binding Zoom, StringFormat={}{0:P0}}"
-                               VerticalAlignment="Center" Width="44" Foreground="#C0C0D0" FontSize="12" />
+                <!-- Docked first, so it sits at the far right and stays enabled without a theme. -->
+                <Button DockPanel.Dock="Right" Classes="toolbar" Content="About" Click="About_Click" Margin="12,0,0,0"
+                        ToolTip.Tip="Version and credits" />
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="7" IsEnabled="{Binding HasTheme}">
+                    <TextBlock Classes="toolbar-label" Text="Sample" />
+                    <Slider Minimum="0" Maximum="100" Value="{Binding SampleLevel}" Width="90"
+                            TickFrequency="1" IsSnapToTickEnabled="True"
+                            ToolTip.Tip="Value used for live readings (exec, proc_stat, meminfo...) in the preview" />
+                    <TextBlock Text="{Binding SampleLevel, StringFormat={}{0:0}%}" Width="32" Foreground="#C0C0D0" FontSize="12" VerticalAlignment="Center" />
+                    <Border Classes="toolbar-separator" />
+                    <CheckBox Content="Snap" IsChecked="{Binding SnapEnabled}" FontSize="12" ToolTip.Tip="Snap to widgets and the display while dragging. Hold Alt to override." />
+                    <CheckBox Content="Outlines" IsChecked="{Binding ShowOutlines}" FontSize="12" />
+                    <CheckBox Content="Reference" IsChecked="{Binding ShowReference}" IsEnabled="{Binding HasReference}" FontSize="12"
+                              ToolTip.Tip="Overlay the theme's preview.png to compare against a device screenshot" />
+                    <Slider Minimum="0.1" Maximum="1" Value="{Binding ReferenceOpacity}" Width="60" IsVisible="{Binding ShowReference}" />
                 </StackPanel>
-            </Grid>
+            </DockPanel>
         </Border>
 
-        <Grid Grid.Row="1" ColumnDefinitions="*, 290">
-            <!-- Canvas Area -->
-            <Border Grid.Column="0" Background="#141418" Margin="0">
-                <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
-                    <!-- LCD frame -->
-                    <Border HorizontalAlignment="Center" VerticalAlignment="Center"
-                            Background="Transparent" BorderThickness="0"
-                            Padding="0"
-                            Margin="20"
-                            Width="{Binding DisplayWidth}" Height="{Binding DisplayHeight}">
-                        <Border.RenderTransform>
-                            <ScaleTransform ScaleX="{Binding Zoom}" ScaleY="{Binding Zoom}" />
-                        </Border.RenderTransform>
-                        <Grid>
-                            <ItemsControl ItemsSource="{Binding Widgets}"
-                                          PointerPressed="Canvas_PointerPressed"
-                                          PointerMoved="Canvas_PointerMoved"
-                                          PointerReleased="Canvas_PointerReleased"
-                                          PointerWheelChanged="Canvas_PointerWheelChanged"
-                                          Focusable="True">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <Canvas Background="Transparent" />
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
+        <!-- Status bar -->
+        <Border DockPanel.Dock="Bottom" Background="#202028" BorderBrush="#3A3A48" BorderThickness="0,1,0,0" Padding="10,3">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" Margin="16,0,0,0" IsEnabled="{Binding HasTheme}">
+                    <Slider Minimum="0.5" Maximum="8" Value="{Binding Zoom}" Width="110" TickFrequency="0.25" IsSnapToTickEnabled="True"
+                            VerticalAlignment="Center" Margin="0,-10" ToolTip.Tip="Zoom: Ctrl + mouse wheel, Ctrl + plus or minus, Ctrl + 1 for 100%" />
+                    <TextBlock Text="{Binding Zoom, StringFormat={}{0:P0}}" Width="40" Foreground="#C0C0D0" FontSize="11" VerticalAlignment="Center" />
+                    <Button Content="Fit" Click="Fit_Click" FontSize="11" Padding="8,1" ToolTip.Tip="Fit the display in the window (Ctrl + 0)" />
+                </StackPanel>
+                <TextBlock DockPanel.Dock="Right" Text="{Binding PointerText}" Foreground="#9090A8" FontSize="11" FontFamily="Consolas,Menlo,monospace" VerticalAlignment="Center" />
+                <TextBlock DockPanel.Dock="Right" Text="{Binding DisplaySizeText}" Foreground="#9090A8" FontSize="11" Margin="0,0,24,0" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding StatusText}" Foreground="#9090A8" FontSize="11" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+            </DockPanel>
+        </Border>
 
-                                <ItemsControl.Styles>
-                                    <Style Selector="ContentPresenter" x:DataType="vm:WidgetViewModel">
-                                        <Setter Property="Canvas.Left" Value="{Binding Y}" />
-                                        <Setter Property="Canvas.Top" Value="{Binding X}" />
-                                        <Setter Property="ZIndex" Value="{Binding AvaloniaZIndex}" />
-                                    </Style>
-                                    <Style Selector="Border.widget">
-                                        <Setter Property="BorderBrush" Value="#5000D0D0" />
-                                        <Setter Property="BorderThickness" Value="1" />
-                                    </Style>
-                                    <Style Selector="Border.widget:pointerover">
-                                        <Setter Property="BorderBrush" Value="#9000E8E8" />
-                                    </Style>
-                                    <Style Selector="Border.widget.selected">
-                                        <Setter Property="BorderBrush" Value="#E8A030" />
-                                        <Setter Property="BorderThickness" Value="2" />
-                                    </Style>
-                                </ItemsControl.Styles>
+        <!-- Widget list -->
+        <Border DockPanel.Dock="Left" Width="240" Background="#1F1F26" BorderBrush="#3A3A48" BorderThickness="0,0,1,0">
+            <DockPanel>
+                <Border DockPanel.Dock="Top" Background="#282835" Padding="12,8" BorderBrush="#3A3A48" BorderThickness="0,0,0,1">
+                    <TextBlock Classes="panel-title" Text="Widgets" />
+                </Border>
+                <TextBox DockPanel.Dock="Top" Margin="8,8,8,4" Watermark="Filter by name" Text="{Binding FilterText}" FontSize="12" IsEnabled="{Binding HasTheme}" />
+                <ScrollViewer>
+                    <StackPanel Margin="0,0,0,12">
+                        <ItemsControl ItemsSource="{Binding LayerGroups}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:LayerGroupViewModel">
+                                    <StackPanel>
+                                        <TextBlock Classes="section-header" Text="{Binding Header}" Margin="10,8,0,2" />
+                                        <ItemsControl ItemsSource="{Binding Items}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="vm:PlacementViewModel">
+                                                    <Border Classes="outline-row" Classes.selected="{Binding IsSelected}" PointerPressed="OutlineRow_PointerPressed">
+                                                        <Grid ColumnDefinitions="*,Auto,Auto">
+                                                            <StackPanel VerticalAlignment="Center" Margin="0,1">
+                                                                <TextBlock Text="{Binding Name}" FontSize="12" Foreground="#D8D8E4" TextTrimming="CharacterEllipsis" />
+                                                                <TextBlock Text="{Binding ClassName}" FontSize="10" Foreground="#707088" />
+                                                            </StackPanel>
+                                                            <ToggleButton Grid.Column="1" Classes="outline-toggle" IsChecked="{Binding IsHidden}" ToolTip.Tip="Hide in the editor (not saved)">
+                                                                <PathIcon Data="{StaticResource EyeIcon}" Width="13" Height="13" />
+                                                            </ToggleButton>
+                                                            <ToggleButton Grid.Column="2" Classes="outline-toggle" IsChecked="{Binding IsUserLocked}" ToolTip.Tip="Lock in the editor so it can't be selected or moved (not saved)">
+                                                                <PathIcon Data="{StaticResource LockIcon}" Width="12" Height="12" />
+                                                            </ToggleButton>
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
 
+                        <StackPanel IsVisible="{Binding HasUnplacedWidgets}">
+                            <TextBlock Classes="section-header" Text="Not in the layout" Margin="10,12,0,2"
+                                       ToolTip.Tip="Widgets defined in the file that the active layout doesn't place" />
+                            <ItemsControl ItemsSource="{Binding UnplacedWidgets}">
                                 <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border Classes.widget="True" Classes.selected="{Binding IsSelected}"
-                                                Background="Transparent"
-                                                Tapped="Widget_Tapped"
-                                                Width="{Binding Width}"
-                                                Height="{Binding Height}"
-                                                IsHitTestVisible="{Binding !IsBackground}">
-                                            <Panel Background="{Binding BackgroundBrush}">
-                                                <Image Source="{Binding ImageBitmap}" IsVisible="{Binding IsImage}" Stretch="Fill" />
-                                                <TextBlock Text="{Binding DisplayText}"
-                                                           IsVisible="{Binding IsText}"
-                                                           Foreground="{Binding ForegroundBrush}"
-                                                           TextAlignment="{Binding TextAlignment}"
-                                                           VerticalAlignment="Center"
-                                                           FontSize="10"
-                                                           TextWrapping="Wrap" />
-                                            </Panel>
+                                    <DataTemplate x:DataType="vm:WidgetViewModel">
+                                        <Border Classes="outline-row">
+                                            <Grid ColumnDefinitions="*,Auto,Auto">
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Name}" FontSize="12" Foreground="#A8A8B8" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding ClassName}" FontSize="10" Foreground="#707088" />
+                                                </StackPanel>
+                                                <Button Grid.Column="1" Content="Place" FontSize="11" Padding="6,2" Margin="2,0"
+                                                        Command="{Binding #Root.((vm:MainWindowViewModel)DataContext).PlaceWidgetCommand}" CommandParameter="{Binding}" />
+                                                <Button Grid.Column="2" Content="×" FontSize="12" Padding="6,1"
+                                                        ToolTip.Tip="Delete this widget definition"
+                                                        Command="{Binding #Root.((vm:MainWindowViewModel)DataContext).DeleteUnplacedWidgetCommand}" CommandParameter="{Binding}" />
+                                            </Grid>
                                         </Border>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-
-                            <Canvas IsHitTestVisible="False">
-                                <Rectangle Name="SelectionBox" Fill="#400080FF" Stroke="Cyan" StrokeThickness="1" StrokeDashArray="2,2" IsVisible="False" />
-                            </Canvas>
-                        </Grid>
-                    </Border>
+                        </StackPanel>
+                    </StackPanel>
                 </ScrollViewer>
-            </Border>
+            </DockPanel>
+        </Border>
 
-            <!-- Property Panel -->
-            <Border Grid.Column="1" Background="#1F1F26" BorderBrush="#3A3A48" BorderThickness="1,0,0,0">
-                <Grid RowDefinitions="Auto, Auto, *">
-                    <!-- Panel Header -->
-                    <Border Grid.Row="0" Background="#282835" Padding="12,8" BorderBrush="#3A3A48" BorderThickness="0,0,0,1">
-                        <TextBlock Text="Properties" FontWeight="Bold" FontSize="14" Foreground="#D0D0E0" />
-                    </Border>
+        <!-- Properties -->
+        <Border DockPanel.Dock="Right" Width="340" Background="#1F1F26" BorderBrush="#3A3A48" BorderThickness="1,0,0,0">
+            <DockPanel>
+                <Border DockPanel.Dock="Top" Background="#282835" Padding="12,8" BorderBrush="#3A3A48" BorderThickness="0,0,0,1">
+                    <TextBlock Classes="panel-title" Text="Properties" />
+                </Border>
 
-                    <!-- Layout Properties (X, Y) -->
-                    <ContentControl Grid.Row="1" Content="{Binding SelectedWidget}">
-                        <ContentControl.ContentTemplate>
-                            <DataTemplate x:DataType="vm:WidgetViewModel">
-                                <StackPanel Margin="10,8,10,4">
-                                    <TextBlock Classes="section-header" Text="Layout" />
+                <TextBlock DockPanel.Dock="Top" Margin="14,12" Foreground="#707088" FontSize="12" TextWrapping="Wrap"
+                           IsVisible="{Binding !HasSelection}"
+                           Text="Click a widget to edit it. Drag to move (Alt turns snapping off), drag the orange handles to resize, arrow keys nudge by 1 px (Shift for 10). Drag on empty space to select several." />
 
-                                    <Border Classes="prop-row">
-                                        <Grid ColumnDefinitions="90, *">
-                                            <TextBlock Grid.Column="0" Classes="prop-label" Text="X (Row)" />
-                                            <TextBox Grid.Column="1" Text="{Binding X}" FontSize="12" />
-                                        </Grid>
-                                    </Border>
-                                    <Border Classes="prop-row">
-                                        <Grid ColumnDefinitions="90, *">
-                                            <TextBlock Grid.Column="0" Classes="prop-label" Text="Y (Col)" />
-                                            <TextBox Grid.Column="1" Text="{Binding Y}" FontSize="12" />
-                                        </Grid>
-                                    </Border>
-                                    <Border Classes="prop-row">
-                                        <Grid ColumnDefinitions="90, *">
-                                            <TextBlock Grid.Column="0" Classes="prop-label" Text="Layer" />
-                                            <TextBox Grid.Column="1" Text="{Binding ZIndex}" FontSize="12" IsEnabled="False"
-                                                     ToolTip.Tip="Layer index is managed by the layout structure." />
-                                        </Grid>
-                                    </Border>
+                <ScrollViewer IsVisible="{Binding HasSelection}">
+                    <StackPanel Margin="6,6,6,16">
+                        <ContentControl Content="{Binding SelectedItem}">
+                            <ContentControl.ContentTemplate>
+                                <DataTemplate x:DataType="vm:PlacementViewModel">
+                                    <StackPanel>
+                                        <TextBox Name="NameBox" Text="{Binding Name, Mode=OneWay}" FontSize="15" FontWeight="SemiBold"
+                                                 Margin="2,2,2,0" ToolTip.Tip="Widget name; renaming also updates the layout (F2)"
+                                                 KeyDown="NameBox_KeyDown" LostFocus="NameBox_LostFocus" />
+                                        <TextBlock Text="{Binding ClassName}" FontSize="11" Foreground="#8888A0" Margin="8,2,0,4" />
+                                        <Border Background="#40FF4040" CornerRadius="4" Padding="8,4" Margin="2,2" IsVisible="{Binding HasWarning}">
+                                            <TextBlock Text="{Binding Warning}" Foreground="#FFB0B0" FontSize="12" TextWrapping="Wrap" />
+                                        </Border>
 
-                                    <Border Height="1" Background="#3A3A48" Margin="0,8,0,4" />
-                                    <TextBlock Classes="section-header" Text="Widget" />
-                                </StackPanel>
-                            </DataTemplate>
-                        </ContentControl.ContentTemplate>
-                    </ContentControl>
+                                        <TextBlock Classes="section-header" Text="LAYOUT" />
+                                        <Border Classes="prop-row">
+                                            <Grid ColumnDefinitions="96,*">
+                                                <TextBlock Classes="prop-label" Text="X (row)" />
+                                                <NumericUpDown Grid.Column="1" Value="{Binding Row}" Minimum="1" Maximum="4096" Increment="1" FormatString="0" />
+                                            </Grid>
+                                        </Border>
+                                        <Border Classes="prop-row">
+                                            <Grid ColumnDefinitions="96,*">
+                                                <TextBlock Classes="prop-label" Text="Y (column)" />
+                                                <NumericUpDown Grid.Column="1" Value="{Binding Col}" Minimum="1" Maximum="4096" Increment="1" FormatString="0" />
+                                            </Grid>
+                                        </Border>
+                                        <Border Classes="prop-row">
+                                            <Grid ColumnDefinitions="96,*">
+                                                <TextBlock Classes="prop-label" Text="Layer" ToolTip.Tip="Layer 0 is drawn on top of layer 1, and so on." />
+                                                <NumericUpDown Grid.Column="1" Value="{Binding LayerEdit}" Minimum="0" Maximum="4" Increment="1" FormatString="0" />
+                                            </Grid>
+                                        </Border>
+                                        <Border Classes="prop-row">
+                                            <Grid ColumnDefinitions="96,*">
+                                                <TextBlock Classes="prop-label" Text="Size" />
+                                                <TextBlock Grid.Column="1" Foreground="#C0C0D0" FontSize="12" VerticalAlignment="Center">
+                                                    <Run Text="{Binding Width}" /><Run Text=" x " /><Run Text="{Binding Height}" /><Run Text=" px" />
+                                                </TextBlock>
+                                            </Grid>
+                                        </Border>
+                                        <TextBlock Classes="section-header" Text="WIDGET" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ContentControl.ContentTemplate>
+                        </ContentControl>
 
-                    <ScrollViewer Grid.Row="2">
                         <ItemsControl ItemsSource="{Binding SelectedWidget.Properties}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="vm:PropertyViewModel">
-                                    <Border Classes="prop-row">
-                                        <Grid ColumnDefinitions="90, *">
-                                            <TextBlock Grid.Column="0" Classes="prop-label" Text="{Binding Key}" />
-
+                                    <Border Classes="prop-row" ToolTip.Tip="{Binding Description}">
+                                        <Grid ColumnDefinitions="96,*,Auto">
+                                            <TextBlock Classes="prop-label" Classes.unknown="{Binding !IsKnown}" Text="{Binding Key}" VerticalAlignment="Top" Margin="0,7,0,0" />
                                             <Panel Grid.Column="1">
-                                                <!-- Standard Text Editor -->
-                                                <TextBox Text="{Binding Value}" FontSize="12" IsVisible="{Binding IsStandard}" />
-
-                                                <!-- Boolean Checkbox -->
-                                                <CheckBox IsChecked="{Binding BooleanValue}"
-                                                          IsVisible="{Binding IsBoolean}"
-                                                          VerticalAlignment="Center" />
-
-                                                <!-- Numeric Spinner -->
-                                                <NumericUpDown Value="{Binding NumericValue}"
-                                                               Minimum="0" Maximum="9999"
-                                                               Increment="1"
-                                                               FormatString="0"
-                                                               IsVisible="{Binding IsNumeric}"
+                                                <TextBox Text="{Binding Value}" FontSize="12" IsVisible="{Binding IsStandard}" TextWrapping="Wrap" />
+                                                <StackPanel IsVisible="{Binding IsExpression}">
+                                                    <TextBox Text="{Binding Value}" FontSize="12" TextWrapping="Wrap" FontFamily="Consolas,Menlo,monospace" />
+                                                    <TextBlock Text="{Binding PreviewText}" FontSize="11" Foreground="#60C0C4" Margin="4,2,0,0" TextWrapping="Wrap"
+                                                               ToolTip.Tip="Preview result; live readings use the sample level" />
+                                                </StackPanel>
+                                                <CheckBox IsChecked="{Binding BooleanValue}" IsVisible="{Binding IsBoolean}" />
+                                                <NumericUpDown Value="{Binding NumericValue}" Minimum="-100000" Maximum="100000"
+                                                               Increment="1" FormatString="0.###" IsVisible="{Binding IsNumeric}"
                                                                HorizontalAlignment="Stretch" />
-
-                                                <!-- Class Dropdown -->
-                                                <ComboBox ItemsSource="{Binding ClassOptions}"
-                                                          SelectedItem="{Binding SelectedClass}"
-                                                          HorizontalAlignment="Stretch"
-                                                          IsVisible="{Binding IsClass}" />
-
-                                                <!-- Alignment Dropdown -->
-                                                <ComboBox ItemsSource="{Binding AlignOptions}"
-                                                          SelectedItem="{Binding SelectedAlign}"
-                                                          HorizontalAlignment="Stretch"
-                                                          IsVisible="{Binding IsAlign}" />
-
-                                                <!-- Color Editor -->
-                                                <Grid ColumnDefinitions="*, Auto" IsVisible="{Binding IsColor}">
-                                                    <TextBox Grid.Column="0" Text="{Binding Value}" FontSize="12" VerticalAlignment="Center" />
-                                                    <ColorPicker Grid.Column="1" Color="{Binding ColorValue}" Width="40" Height="30" Margin="5,0,0,0" />
+                                                <ComboBox ItemsSource="{Binding Options}" SelectedItem="{Binding SelectedOption}"
+                                                          HorizontalAlignment="Stretch" IsVisible="{Binding IsChoice}" />
+                                                <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding IsColor}">
+                                                    <TextBox Text="{Binding Value}" FontSize="12" VerticalAlignment="Center" />
+                                                    <ColorPicker Grid.Column="1" Color="{Binding ColorValue}" Width="44" Height="30" Margin="5,0,0,0" />
+                                                </Grid>
+                                                <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding IsFile}">
+                                                    <TextBox Text="{Binding Value}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                                    <Button Grid.Column="1" Content="…" Margin="5,0,0,0" Padding="8,4" Click="BrowseFile_Click"
+                                                            ToolTip.Tip="Pick a file; it is stored relative to the lcd4linux folder" />
                                                 </Grid>
                                             </Panel>
+                                            <Button Grid.Column="2" Classes="remove" Content="×" IsVisible="{Binding CanRemove}"
+                                                    ToolTip.Tip="Remove this property (lcd4linux then uses its default)"
+                                                    Command="{Binding #Root.((vm:MainWindowViewModel)DataContext).RemovePropertyCommand}" CommandParameter="{Binding}" />
                                         </Grid>
                                     </Border>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                    </ScrollViewer>
-                </Grid>
-            </Border>
-        </Grid>
-    </Grid>
+
+                        <ComboBox Name="AddPropertyBox" Margin="8,10,8,0" HorizontalAlignment="Stretch" PlaceholderText="Add property…"
+                                  ItemsSource="{Binding SelectedWidget.MissingProperties}" IsVisible="{Binding SelectedWidget.HasMissingProperties}"
+                                  SelectionChanged="AddProperty_SelectionChanged">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="m:PropertyDefinition">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Key}" FontSize="12" />
+                                        <TextBlock Text="{Binding Description}" FontSize="10" Foreground="#8888A0" TextWrapping="Wrap" MaxWidth="280" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <!-- Canvas: pointer events are handled for the whole area, so clicks and
+             marquees can start in the margin around the display. -->
+        <Border Name="CanvasArea" Background="#141418"
+                PointerPressed="Canvas_PointerPressed"
+                PointerMoved="Canvas_PointerMoved"
+                PointerReleased="Canvas_PointerReleased"
+                PointerExited="Canvas_PointerExited">
+            <Panel>
+                <TextBlock Text="Open a theme to start editing" Foreground="#505060" FontSize="16"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasTheme}" />
+                <ScrollViewer Name="CanvasScroller" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                              IsVisible="{Binding HasTheme}">
+                    <LayoutTransformControl HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24">
+                        <LayoutTransformControl.LayoutTransform>
+                            <ScaleTransform ScaleX="{Binding Zoom}" ScaleY="{Binding Zoom}" />
+                        </LayoutTransformControl.LayoutTransform>
+
+                        <Panel Name="DisplaySurface" Width="{Binding DisplayWidth}" Height="{Binding DisplayHeight}"
+                               Background="Transparent" Focusable="True">
+                            <Image Source="{Binding DisplayImage}" Stretch="None"
+                                   HorizontalAlignment="Left" VerticalAlignment="Top"
+                                   RenderOptions.BitmapInterpolationMode="None" IsHitTestVisible="False" />
+                            <Image Source="{Binding ReferenceImage}" Stretch="None"
+                                   HorizontalAlignment="Left" VerticalAlignment="Top"
+                                   Opacity="{Binding ReferenceOpacity}" IsVisible="{Binding ShowReference}"
+                                   RenderOptions.BitmapInterpolationMode="None" IsHitTestVisible="False" />
+
+                            <ItemsControl ItemsSource="{Binding Items}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <Canvas />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.Styles>
+                                    <Style Selector="ContentPresenter" x:DataType="vm:PlacementViewModel">
+                                        <Setter Property="Canvas.Left" Value="{Binding Left}" />
+                                        <Setter Property="Canvas.Top" Value="{Binding Top}" />
+                                        <Setter Property="ZIndex" Value="{Binding ZIndex}" />
+                                        <Setter Property="IsVisible" Value="{Binding IsShown}" />
+                                    </Style>
+                                </ItemsControl.Styles>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:PlacementViewModel">
+                                        <Panel>
+                                            <Border Classes="widget"
+                                                    Classes.outlined="{Binding #Root.((vm:MainWindowViewModel)DataContext).ShowOutlines}"
+                                                    Classes.selected="{Binding IsSelected}"
+                                                    Classes.unsupported="{Binding !IsSupported}"
+                                                    Classes.warning="{Binding HasWarning}"
+                                                    Width="{Binding Width}" Height="{Binding Height}"
+                                                    IsHitTestVisible="{Binding IsHitTestable}"
+                                                    ToolTip.Tip="{Binding Name}">
+                                                <TextBlock Text="{Binding Name}" FontSize="8" Foreground="#E0E0F0" Margin="2,0"
+                                                           IsVisible="{Binding !IsSupported}" TextTrimming="CharacterEllipsis" />
+                                            </Border>
+                                            <!-- Resize handles: right edge, bottom edge, corner -->
+                                            <Border Classes="handle" Tag="E" Cursor="SizeWestEast" IsVisible="{Binding ShowHandles}"
+                                                    Width="{Binding #Root.((vm:MainWindowViewModel)DataContext).HandleSize}"
+                                                    Height="{Binding #Root.((vm:MainWindowViewModel)DataContext).HandleSize}"
+                                                    Margin="{Binding #Root.((vm:MainWindowViewModel)DataContext).HandleOffset}"
+                                                    HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                            <Border Classes="handle" Tag="S" Cursor="SizeNorthSouth" IsVisible="{Binding ShowHandles}"
+                                                    Width="{Binding #Root.((vm:MainWindowViewModel)DataContext).HandleSize}"
+                                                    Height="{Binding #Root.((vm:MainWindowViewModel)DataContext).HandleSize}"
+                                                    Margin="{Binding #Root.((vm:MainWindowViewModel)DataContext).HandleOffset}"
+                                                    HorizontalAlignment="Center" VerticalAlignment="Bottom" />
+                                            <Border Classes="handle" Tag="SE" Cursor="BottomRightCorner" IsVisible="{Binding ShowHandles}"
+                                                    Width="{Binding #Root.((vm:MainWindowViewModel)DataContext).HandleSize}"
+                                                    Height="{Binding #Root.((vm:MainWindowViewModel)DataContext).HandleSize}"
+                                                    Margin="{Binding #Root.((vm:MainWindowViewModel)DataContext).HandleOffset}"
+                                                    HorizontalAlignment="Right" VerticalAlignment="Bottom" />
+                                        </Panel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <!-- Snap guides and the marquee, both from CanvasInteraction -->
+                            <ItemsControl ItemsSource="{Binding Interaction.Guides}" IsHitTestVisible="False">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <Canvas />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:GuideLine">
+                                        <Line StartPoint="{Binding Start}" EndPoint="{Binding End}" Stroke="#FF40C0"
+                                              StrokeThickness="{Binding #Root.((vm:MainWindowViewModel)DataContext).HairlineThickness}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Canvas IsHitTestVisible="False">
+                                <Rectangle Fill="#300080FF" Stroke="#40C0FF" StrokeDashArray="2,2"
+                                           StrokeThickness="{Binding HairlineThickness}"
+                                           IsVisible="{Binding Interaction.IsMarqueeVisible}"
+                                           Canvas.Left="{Binding Interaction.Marquee.X}"
+                                           Canvas.Top="{Binding Interaction.Marquee.Y}"
+                                           Width="{Binding Interaction.Marquee.Width}"
+                                           Height="{Binding Interaction.Marquee.Height}" />
+                            </Canvas>
+                        </Panel>
+                    </LayoutTransformControl>
+                </ScrollViewer>
+            </Panel>
+        </Border>
+    </DockPanel>
 </Window>

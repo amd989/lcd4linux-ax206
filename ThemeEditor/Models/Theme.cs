@@ -1,0 +1,324 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace ThemeEditor.Models
+{
+    /// <summary>
+    /// One widget position inside a layout: <c>X16.Y6 'CPU'</c>. Row, column
+    /// and layer are read from the config line every time, so they stay right
+    /// after edits and undo.
+    /// </summary>
+    public sealed class LayoutPlacement
+    {
+        internal LayoutPlacement(ConfigEntry entry) { Entry = entry; }
+
+        public ConfigEntry Entry { get; }
+
+        /// <summary>Layer from the enclosing <c>Layer N</c> block; old style Row/Col keys directly in the layout are layer 1.</summary>
+        public int Layer =>
+            Entry.Parent is { } p && p.Is("Layer") && int.TryParse(p.Name, out int layer) ? layer : 1;
+
+        /// <summary>1-based row as written in the config (lcd4linux draws at Row - 1).</summary>
+        public int Row => ParseKey().Row;
+
+        /// <summary>1-based column as written in the config (lcd4linux draws at Col - 1).</summary>
+        public int Col => ParseKey().Col;
+
+        /// <summary>True for the older <c>Row1.Col1</c> key style.</summary>
+        public bool RowColStyle => Theme.RowColKey.IsMatch(Entry.Key);
+
+        public string WidgetName => ConfigDocument.Unquote(Entry.Value);
+
+        private (int Row, int Col) ParseKey()
+        {
+            var m = Theme.XyKey.Match(Entry.Key);
+            if (!m.Success) m = Theme.RowColKey.Match(Entry.Key);
+            return m.Success ? (int.Parse(m.Groups[2].Value), int.Parse(m.Groups[4].Value)) : (1, 1);
+        }
+
+        internal string FormatKey(int row, int col)
+        {
+            // Keep the case the author used for the X/Y or Row/Col letters.
+            var m = Theme.XyKey.Match(Entry.Key);
+            if (!m.Success) m = Theme.RowColKey.Match(Entry.Key);
+            return $"{m.Groups[1].Value}{row}.{m.Groups[3].Value}{col}";
+        }
+    }
+
+    /// <summary>
+    /// An lcd4linux theme: the config document plus the pieces the editor
+    /// cares about (selected display, selected layout, widgets, placements).
+    /// </summary>
+    public sealed class Theme
+    {
+        internal static readonly Regex XyKey = new(@"^([Xx])(\d+)\.([Yy])(\d+)$", RegexOptions.Compiled);
+        internal static readonly Regex RowColKey = new(@"^([Rr]ow)(\d+)\.([Cc]ol)(\d+)$", RegexOptions.Compiled);
+
+        /// <summary>Allowed section names, from validchars() in cfg.c.</summary>
+        public static readonly Regex ValidName = new(@"^[A-Za-z0-9_][A-Za-z0-9_.\-]*$", RegexOptions.Compiled);
+
+        private readonly Dictionary<ConfigEntry, LayoutPlacement> _placementCache = new();
+
+        private Theme(ConfigDocument document, string? filePath, string workspaceRoot, bool hasBom)
+        {
+            Document = document;
+            FilePath = filePath;
+            WorkspaceRoot = workspaceRoot;
+            HasBom = hasBom;
+            ReadPlacements();
+            // Subscribed before any view model, so placements are current when they react.
+            Document.Changed += (_, e) => { if (e.Structural) ReadPlacements(); };
+        }
+
+        public ConfigDocument Document { get; }
+        public string? FilePath { get; set; }
+        public string WorkspaceRoot { get; }
+        public bool HasBom { get; }
+        public List<LayoutPlacement> Placements { get; } = new();
+
+        public static Theme Load(string filePath)
+        {
+            var bytes = File.ReadAllBytes(filePath);
+            bool bom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
+            var text = new UTF8Encoding(false).GetString(bytes, bom ? 3 : 0, bytes.Length - (bom ? 3 : 0));
+            return new Theme(ConfigDocument.Parse(text), filePath, FindWorkspaceRoot(filePath), bom);
+        }
+
+        public static Theme FromText(string text, string workspaceRoot) =>
+            new(ConfigDocument.Parse(text), null, workspaceRoot, false);
+
+        public void Save(string filePath)
+        {
+            var bytes = new UTF8Encoding(HasBom).GetPreamble()
+                .Concat(new UTF8Encoding(false).GetBytes(Document.ToText()))
+                .ToArray();
+            // Write to a temp file first so a failed write never truncates the theme.
+            var temp = filePath + ".tmp";
+            File.WriteAllBytes(temp, bytes);
+            File.Move(temp, filePath, overwrite: true);
+            FilePath = filePath;
+        }
+
+        /// <summary>
+        /// lcd4linux resolves relative paths (fonts, images) against its
+        /// working directory, which is the folder that holds <c>themes/</c>.
+        /// </summary>
+        public static string FindWorkspaceRoot(string filePath)
+        {
+            var dir = Path.GetDirectoryName(Path.GetFullPath(filePath));
+            var start = dir;
+            while (!string.IsNullOrEmpty(dir))
+            {
+                if (Directory.Exists(Path.Combine(dir, "themes")) || Directory.Exists(Path.Combine(dir, "fonts")))
+                    return dir;
+                dir = Path.GetDirectoryName(dir);
+            }
+            return start ?? Environment.CurrentDirectory;
+        }
+
+        /// <summary>Resolves a path from the config the way lcd4linux would, with a fallback next to the theme.</summary>
+        public string? ResolvePath(string relative)
+        {
+            if (string.IsNullOrWhiteSpace(relative)) return null;
+            if (Path.IsPathRooted(relative) && File.Exists(relative)) return relative;
+
+            var candidate = Path.Combine(WorkspaceRoot, relative);
+            if (File.Exists(candidate)) return candidate;
+
+            if (FilePath != null)
+            {
+                var dir = Path.GetDirectoryName(FilePath)!;
+                candidate = Path.Combine(dir, relative);
+                if (File.Exists(candidate)) return candidate;
+                candidate = Path.Combine(dir, Path.GetFileName(relative));
+                if (File.Exists(candidate)) return candidate;
+            }
+            return null;
+        }
+
+        /// <summary>Turns a picked file into the path lcd4linux expects: relative to the workspace when possible.</summary>
+        public string ToConfigPath(string fullPath)
+        {
+            var relative = Path.GetRelativePath(WorkspaceRoot, fullPath);
+            if (relative.StartsWith("..") || Path.IsPathRooted(relative)) return fullPath.Replace('\\', '/');
+            return relative.Replace('\\', '/');
+        }
+
+        // ------------------------------------------------------------------
+        // Sections
+        // ------------------------------------------------------------------
+
+        public ConfigSection? Variables => Document.Root.SectionsOfType("Variables").LastOrDefault();
+
+        public ConfigSection? Display => SelectSection("Display");
+
+        public ConfigSection? Layout => SelectSection("Layout");
+
+        public IEnumerable<ConfigSection> Widgets => Document.Root.SectionsOfType("Widget");
+
+        public ConfigSection? FindWidget(string name) =>
+            Widgets.LastOrDefault(w => string.Equals(w.Name, name, StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>
+        /// Picks the section named by the top level <c>Display</c> or
+        /// <c>Layout</c> key, falling back to the first one in the file.
+        /// </summary>
+        private ConfigSection? SelectSection(string type)
+        {
+            var candidates = Document.Root.SectionsOfType(type).ToList();
+            var selector = Document.Root.Find(type);
+            if (selector != null)
+            {
+                var wanted = ConfigDocument.Unquote(selector.Value.Trim());
+                var match = candidates.LastOrDefault(s => string.Equals(s.Name, wanted, StringComparison.OrdinalIgnoreCase));
+                if (match != null) return match;
+            }
+            return candidates.FirstOrDefault();
+        }
+
+        // ------------------------------------------------------------------
+        // Layout placements (mirrors layout_init() in layout.c)
+        // ------------------------------------------------------------------
+
+        private void ReadPlacements()
+        {
+            Placements.Clear();
+            var live = new HashSet<ConfigEntry>();
+            var layout = Layout;
+            if (layout != null)
+            {
+                foreach (var node in layout.Children)
+                {
+                    if (node is ConfigSection layer && layer.Is("Layer") && int.TryParse(layer.Name, out _))
+                    {
+                        foreach (var entry in layer.Entries)
+                            if (XyKey.IsMatch(entry.Key) || RowColKey.IsMatch(entry.Key))
+                                Placements.Add(GetPlacement(entry, live));
+                    }
+                    else if (node is ConfigEntry entry && RowColKey.IsMatch(entry.Key))
+                    {
+                        // Old style "Row1.Col1" directly inside the layout is layer 1.
+                        Placements.Add(GetPlacement(entry, live));
+                    }
+                }
+            }
+        }
+
+        private LayoutPlacement GetPlacement(ConfigEntry entry, HashSet<ConfigEntry> live)
+        {
+            live.Add(entry);
+            if (!_placementCache.TryGetValue(entry, out var p))
+                _placementCache[entry] = p = new LayoutPlacement(entry);
+            return p;
+        }
+
+        public void MovePlacement(LayoutPlacement placement, int row, int col)
+        {
+            row = Math.Max(1, row);
+            col = Math.Max(1, col);
+            if (placement.Row == row && placement.Col == col) return;
+            Document.SetKey(placement.Entry, placement.FormatKey(row, col));
+        }
+
+        // ------------------------------------------------------------------
+        // Structural edits that keep widgets and layout in sync
+        // ------------------------------------------------------------------
+
+        /// <summary>A free widget name based on <paramref name="baseName"/>: CPU, CPU_2, CPU_3...</summary>
+        public string UniqueWidgetName(string baseName)
+        {
+            baseName = Regex.Replace(baseName, @"[^A-Za-z0-9_.\-]", "_");
+            if (baseName.Length == 0 || !ValidName.IsMatch(baseName)) baseName = "Widget";
+            var stem = Regex.Replace(baseName, @"_\d+$", string.Empty);
+            if (FindWidget(baseName) == null) return baseName;
+            for (int i = 2; ; i++)
+            {
+                var candidate = $"{stem}_{i}";
+                if (FindWidget(candidate) == null) return candidate;
+            }
+        }
+
+        /// <summary>Adds a widget block after the last existing widget.</summary>
+        public ConfigSection AddWidget(string name, IEnumerable<(string Key, string Value)> entries)
+        {
+            var last = Widgets.LastOrDefault();
+            return Document.AddSection(Document.Root, "Widget", name, entries, after: last,
+                before: last == null ? Document.Root.Sections.FirstOrDefault(s => s.Is("Layout")) : null);
+        }
+
+        public ConfigSection DuplicateWidget(ConfigSection widget, string newName) =>
+            Document.DuplicateSection(widget, newName);
+
+        /// <summary>Places a widget on a layer of the active layout, creating the layout or layer when needed.</summary>
+        public LayoutPlacement AddPlacement(string widgetName, int layer, int row, int col)
+        {
+            var layerSection = EnsureLayer(layer);
+            // Match the key style the theme already uses.
+            var sample = Placements.FirstOrDefault(p => !p.RowColStyle);
+            string x = "X", y = "Y";
+            if (sample != null)
+            {
+                var m = XyKey.Match(sample.Entry.Key);
+                x = m.Groups[1].Value;
+                y = m.Groups[3].Value;
+            }
+            var entry = Document.AddEntry(layerSection, $"{x}{Math.Max(1, row)}.{y}{Math.Max(1, col)}", $"'{widgetName}'");
+            return Placements.First(p => p.Entry == entry);
+        }
+
+        public void RemovePlacement(LayoutPlacement placement) => Document.RemoveEntry(placement.Entry);
+
+        public void RemoveWidget(ConfigSection widget) => Document.RemoveSection(widget);
+
+        /// <summary>True when any layout (not just the active one) places the widget.</summary>
+        public bool IsPlaced(string widgetName) =>
+            AllLayoutEntries().Any(e => string.Equals(ConfigDocument.Unquote(e.Value), widgetName, StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>Renames a widget and every layout entry that refers to it.</summary>
+        public void RenameWidget(ConfigSection widget, string newName)
+        {
+            var oldName = widget.Name;
+            var references = AllLayoutEntries()
+                .Where(e => string.Equals(ConfigDocument.Unquote(e.Value), oldName, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            Document.RenameSection(widget, newName);
+            foreach (var entry in references)
+            {
+                var v = entry.Value;
+                char q = v.Length > 0 && (v[0] == '\'' || v[0] == '"') ? v[0] : '\'';
+                Document.SetValue(entry, $"{q}{newName}{q}");
+            }
+        }
+
+        /// <summary>Moves a placement into another layer block, creating it when needed.</summary>
+        public void SetPlacementLayer(LayoutPlacement placement, int layer)
+        {
+            if (placement.Layer == layer && placement.Entry.Parent?.Is("Layer") == true) return;
+            var target = EnsureLayer(layer);
+            Document.MoveEntry(placement.Entry, target);
+        }
+
+        private IEnumerable<ConfigEntry> AllLayoutEntries() =>
+            Document.Root.SectionsOfType("Layout").SelectMany(l =>
+                l.Entries.Concat(l.SectionsOfType("Layer").SelectMany(s => s.Entries)))
+            .Where(e => XyKey.IsMatch(e.Key) || RowColKey.IsMatch(e.Key));
+
+        private ConfigSection EnsureLayer(int layer)
+        {
+            var layout = Layout ?? Document.AddSection(Document.Root, "Layout", "layout", Array.Empty<(string, string)>());
+            var existing = layout.SectionsOfType("Layer").FirstOrDefault(s => int.TryParse(s.Name, out int n) && n == layer);
+            if (existing != null) return existing;
+
+            // Keep layer blocks in numeric order.
+            var next = layout.SectionsOfType("Layer")
+                .Where(s => int.TryParse(s.Name, out int n) && n > layer)
+                .OrderBy(s => int.Parse(s.Name))
+                .FirstOrDefault();
+            return Document.AddSection(layout, "Layer", layer.ToString(), Array.Empty<(string, string)>(), before: next);
+        }
+    }
+}

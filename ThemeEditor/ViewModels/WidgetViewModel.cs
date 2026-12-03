@@ -1,310 +1,179 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.IO;
+using System.Globalization;
 using System.Linq;
-using Avalonia.Media.Imaging;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using ThemeEditor.Models;
+using ThemeEditor.Rendering;
 
 namespace ThemeEditor.ViewModels
 {
-    public partial class WidgetViewModel : ObservableObject, IDisposable
+    /// <summary>A <c>Widget Name { ... }</c> block and its editable properties.</summary>
+    public sealed partial class WidgetViewModel : ObservableObject
     {
-        private ConfigBlock _block;
+        private readonly ConfigDocument _document;
+        private readonly UndoRedoManager _undo;
+        private string _className = string.Empty;
 
-        public WidgetViewModel(ConfigBlock block, string workspaceRoot, UndoRedoManager? undoManager = null)
+        public WidgetViewModel(ConfigSection section, ConfigDocument document, UndoRedoManager undo)
         {
-            _block = block;
-            Name = block.Name;
-
-            var classProp = block.Properties.FirstOrDefault(p => p.Key == "class");
-            Class = classProp?.Value?.Trim('\'', '"') ?? "Unknown";
-
-            Properties = new ObservableCollection<PropertyViewModel>(
-                block.Properties.Where(p => !p.IsComment).Select(p => new PropertyViewModel(p, undoManager))
-            );
-
-            foreach (var prop in Properties)
-            {
-                prop.PropertyChanged += (s, e) =>
-                {
-                    if (e.PropertyName == nameof(PropertyViewModel.Value))
-                    {
-                        OnPropertyChanged(nameof(Width));
-                        OnPropertyChanged(nameof(Height));
-                        OnPropertyChanged(nameof(DisplayText));
-                        OnPropertyChanged(nameof(ForegroundBrush));
-                        OnPropertyChanged(nameof(BackgroundBrush));
-                        OnPropertyChanged(nameof(TextAlignment));
-                    }
-                };
-            }
-
-            if (Class.Equals("Image", System.StringComparison.OrdinalIgnoreCase))
-            {
-                var fileProp = GetProperty("file");
-                if (!string.IsNullOrEmpty(fileProp))
-                {
-                    string fullPath = Path.Combine(workspaceRoot, fileProp);
-                    if (File.Exists(fullPath))
-                    {
-                        try
-                        {
-                            ImageBitmap = new Bitmap(fullPath);
-                        }
-                        catch { }
-                    }
-                }
-            }
+            Section = section;
+            _document = document;
+            _undo = undo;
+            Sync();
         }
 
-        public string Name { get; }
-        public string Class { get; }
+        public ConfigSection Section { get; }
+        public string Name => Section.Name;
+        public string ClassName => ConfigDocument.Unquote(Section.Find("class")?.Value ?? "?");
+        public ObservableCollection<PropertyViewModel> Properties { get; } = new();
 
-        public Bitmap? ImageBitmap { get; }
-        public bool IsImage => ImageBitmap != null;
-        public bool IsText => !IsImage;
+        /// <summary>Properties this class understands that the widget doesn't set yet.</summary>
+        public ObservableCollection<PropertyDefinition> MissingProperties { get; } = new();
 
-        public ObservableCollection<PropertyViewModel> Properties { get; }
+        public bool HasMissingProperties => MissingProperties.Count > 0;
 
-        public string GetProperty(string key, string defaultValue = "")
+        /// <summary>Re-reads entries after a structural change, keeping existing rows.</summary>
+        public void Sync()
         {
-            var p = Properties.FirstOrDefault(p => p.Key == key);
-            return p != null ? p.Value.Trim('\'', '"') : defaultValue;
-        }
+            var existing = Properties.ToDictionary(p => p.Entry);
+            var entries = Section.Entries.ToList();
+            bool classChanged = _className != ClassName;
+            _className = ClassName;
 
-        // Layout properties (X, Y) bound from Layout section
-        [ObservableProperty]
-        private int _x;
-
-        [ObservableProperty]
-        private int _y;
-
-        [ObservableProperty]
-        [NotifyPropertyChangedFor(nameof(AvaloniaZIndex))]
-        private int _zIndex;
-
-        // In LCD4Linux, lower layer numbers (like 0 and 1) are drawn on top of higher layer numbers (like 2).
-        // Avalonia draws higher ZIndex values on top. So we invert it.
-        public int AvaloniaZIndex => -_zIndex;
-
-        public double Width
-        {
-            get
+            if (classChanged || entries.Count != Properties.Count || entries.Where((e, i) => Properties[i].Entry != e).Any())
             {
-                if (Class.Equals("GraphicBar", System.StringComparison.OrdinalIgnoreCase) || Class.Equals("sparkline", System.StringComparison.OrdinalIgnoreCase))
-                {
-                    var dir = GetProperty("direction", "E");
-                    if (dir == "E" || dir == "W" || string.IsNullOrEmpty(dir))
-                    {
-                        if (int.TryParse(GetProperty("length"), out int valL)) return valL;
-                    }
-                    else
-                    {
-                        if (int.TryParse(GetProperty("width"), out int valW)) return valW;
-                    }
-                }
-                
-                var w = GetProperty("width");
-                if (int.TryParse(w, out int val)) return val;
-                return IsImage && ImageBitmap != null ? ImageBitmap.Size.Width : 100;
+                Properties.Clear();
+                foreach (var e in entries)
+                    Properties.Add(!classChanged && existing.TryGetValue(e, out var p) ? p : new PropertyViewModel(e, _document, _undo, ClassName));
             }
-        }
-
-        public double Height
-        {
-            get
+            else
             {
-                if (Class.Equals("GraphicBar", System.StringComparison.OrdinalIgnoreCase) || Class.Equals("sparkline", System.StringComparison.OrdinalIgnoreCase))
-                {
-                    var dir = GetProperty("direction", "E");
-                    if (dir == "E" || dir == "W" || string.IsNullOrEmpty(dir))
-                    {
-                        if (int.TryParse(GetProperty("width"), out int valW)) return valW;
-                    }
-                    else
-                    {
-                        if (int.TryParse(GetProperty("length"), out int valL)) return valL;
-                    }
-                }
-
-                var h = GetProperty("height");
-                if (int.TryParse(h, out int val)) return val;
-                return IsImage && ImageBitmap != null ? ImageBitmap.Size.Height : 50;
+                foreach (var p in Properties) p.Refresh();
             }
+
+            MissingProperties.Clear();
+            foreach (var def in WidgetSchema.For(ClassName))
+                if (!entries.Any(e => e.Key.Equals(def.Key, StringComparison.OrdinalIgnoreCase)))
+                    MissingProperties.Add(def);
+
+            OnPropertyChanged(nameof(Name));
+            OnPropertyChanged(nameof(ClassName));
+            OnPropertyChanged(nameof(HasMissingProperties));
         }
 
-        public string DisplayText
+        public void RefreshValues()
         {
-            get
-            {
-                if (Class.Equals("Truetype", System.StringComparison.OrdinalIgnoreCase))
-                {
-                    return GetProperty("expression").Replace("'", "");
-                }
-                return Name;
-            }
-        }
-
-        public IBrush ForegroundBrush 
-        {
-            get 
-            {
-                var c = GetProperty("fcolor");
-                if (string.IsNullOrEmpty(c)) c = GetProperty("color");
-                return ParseBrush(c, "#FFFFFFFF"); // White fallback
-            }
-        }
-
-        public IBrush BackgroundBrush
-        {
-            get 
-            {
-                var c = GetProperty("background");
-                // 0x40 is ~25% opacity
-                return ParseBrush(c, "#40000000"); // Translucent black/dark gray by default
-            }
-        }
-
-        private IBrush ParseBrush(string colorStr, string fallbackStr)
-        {
-            if (!string.IsNullOrEmpty(colorStr))
-            {
-                colorStr = colorStr.Trim('\'', '"', '#');
-                if (colorStr.Length >= 6)
-                {
-                    var r = colorStr.Substring(0, 2);
-                    var g = colorStr.Substring(2, 2);
-                    var b = colorStr.Substring(4, 2);
-                    int alpha = 255;
-                    if (colorStr.Length == 8)
-                    {
-                        // LCD4Linux alpha is inverted: 00 = opaque, ff = transparent
-                        if (int.TryParse(colorStr.Substring(6, 2), System.Globalization.NumberStyles.HexNumber, null, out int aVal))
-                        {
-                            alpha = 255 - aVal;
-                        }
-                    }
-                    if (byte.TryParse(r, System.Globalization.NumberStyles.HexNumber, null, out byte rb) &&
-                        byte.TryParse(g, System.Globalization.NumberStyles.HexNumber, null, out byte gb) &&
-                        byte.TryParse(b, System.Globalization.NumberStyles.HexNumber, null, out byte bb))
-                    {
-                        return new SolidColorBrush(Color.FromArgb((byte)alpha, rb, gb, bb));
-                    }
-                }
-            }
-            return new SolidColorBrush(Color.Parse(fallbackStr));
-        }
-
-        public bool IsBackground => Name.Equals("Background", System.StringComparison.OrdinalIgnoreCase);
-
-        public TextAlignment TextAlignment
-        {
-            get
-            {
-                var align = GetProperty("align", "L").ToUpper();
-                return align switch
-                {
-                    "C" => TextAlignment.Center,
-                    "R" => TextAlignment.Right,
-                    _ => TextAlignment.Left
-                };
-            }
-        }
-
-        [ObservableProperty]
-        private bool _isSelected;
-
-        public void Dispose()
-        {
-            ImageBitmap?.Dispose();
-            GC.SuppressFinalize(this);
+            foreach (var p in Properties) p.Refresh();
+            if (_className != ClassName) Sync();
         }
     }
 
-    public partial class PropertyViewModel : ObservableObject
+    public sealed partial class PropertyViewModel : ObservableObject
     {
-        private ConfigProperty _property;
-        private readonly UndoRedoManager? _undoManager;
+        private readonly ConfigDocument _document;
+        private readonly UndoRedoManager _undo;
 
-        public PropertyViewModel(ConfigProperty property, UndoRedoManager? undoManager = null)
+        public PropertyViewModel(ConfigEntry entry, ConfigDocument document, UndoRedoManager undo, string className)
         {
-            _property = property;
-            _undoManager = undoManager;
+            Entry = entry;
+            _document = document;
+            _undo = undo;
+            Definition = WidgetSchema.Find(className, entry.Key);
+
+            var kind = Definition?.Kind ?? Guess(entry.Key);
+            // A number field that holds an expression (for example "update tick") stays a text field.
+            if (kind == PropertyKind.Number && Value.Length > 0 && !IsNumber(Value)) kind = PropertyKind.Text;
+            if (kind == PropertyKind.Boolean && Value is not ("0" or "1" or "")) kind = PropertyKind.Text;
+            Kind = kind;
+
+            // A value the list doesn't know (an expression, or an alias such as align 'M')
+            // gets its own entry, so the dropdown still shows what the file says.
+            var current = ConfigDocument.Unquote(Value);
+            Options = Definition?.Options is { } defined && current.Length > 0 && !defined.Any(o => Matches(o, current))
+                ? defined.Append(new ChoiceOption(current, current)).ToArray()
+                : Definition?.Options;
         }
 
-        public string Key => _property.Key;
+        public ConfigEntry Entry { get; }
+        public PropertyDefinition? Definition { get; }
+        public PropertyKind Kind { get; }
+
+        public string Key => Entry.Key;
+        public string Description => Definition?.Description ?? "Not a property this widget class reads.";
+        public bool IsKnown => Definition != null;
 
         public string Value
         {
-            get => _property.Value;
+            get => Entry.Value;
             set
             {
-                if (_property.Value != value)
-                {
-                    var oldValue = _property.Value;
-                    OnPropertyChanging();
-                    _property.Value = value;
-                    OnPropertyChanged();
-                    _undoManager?.Push(new PropertyChangeAction(this, oldValue, value));
-                    if (IsColor) OnPropertyChanged(nameof(ColorValue));
-                    if (IsNumeric) OnPropertyChanged(nameof(NumericValue));
-                    if (IsBoolean) OnPropertyChanged(nameof(BooleanValue));
-                }
+                value ??= string.Empty;
+                if (Entry.Value == value) return;
+                var old = Entry.Value;
+                _document.SetValue(Entry, value);
+                Refresh();
+                _undo.Push(new PropertyChangeAction(this, old, value));
             }
         }
 
-        public bool IsColor => Key.Equals("fcolor", StringComparison.OrdinalIgnoreCase) ||
-                               Key.Equals("color", StringComparison.OrdinalIgnoreCase) ||
-                               Key.Equals("colorhigh", StringComparison.OrdinalIgnoreCase) ||
-                               Key.Equals("colorlow", StringComparison.OrdinalIgnoreCase) ||
-                               Key.Equals("background", StringComparison.OrdinalIgnoreCase);
+        /// <summary>Live result of the expression, shown under the editor.</summary>
+        [ObservableProperty] private string? _previewText;
 
-        public bool IsAlign => Key.Equals("align", StringComparison.OrdinalIgnoreCase);
-
-        public bool IsNumeric => Key.Equals("width", StringComparison.OrdinalIgnoreCase) ||
-                                 Key.Equals("height", StringComparison.OrdinalIgnoreCase) ||
-                                 Key.Equals("length", StringComparison.OrdinalIgnoreCase) ||
-                                 Key.Equals("max", StringComparison.OrdinalIgnoreCase) ||
-                                 Key.Equals("min", StringComparison.OrdinalIgnoreCase) ||
-                                 Key.Equals("samples", StringComparison.OrdinalIgnoreCase) ||
-                                 Key.Equals("size", StringComparison.OrdinalIgnoreCase);
-
-        public bool IsBoolean => Key.Equals("reload", StringComparison.OrdinalIgnoreCase) ||
-                                 Key.Equals("visible", StringComparison.OrdinalIgnoreCase);
-
-        public bool IsClass => Key.Equals("class", StringComparison.OrdinalIgnoreCase);
-
-        public bool IsStandard => !IsColor && !IsAlign && !IsNumeric && !IsBoolean && !IsClass;
-
-        public string[] ClassOptions => new[] { "Truetype", "GraphicBar", "Image", "Gauge", "Sparkline", "bar", "text", "icon", "timer", "keypad", "gpo" };
-
-        public string SelectedClass
+        /// <summary>Re-reads the value after an undo or an edit through another editor.</summary>
+        public void Refresh()
         {
-            get => Value.Trim('\'', '"');
-            set => Value = $"'{value}'";
+            OnPropertyChanged(nameof(Value));
+            OnPropertyChanged(nameof(NumericValue));
+            OnPropertyChanged(nameof(BooleanValue));
+            OnPropertyChanged(nameof(ColorValue));
+            OnPropertyChanged(nameof(SelectedOption));
         }
+
+        public bool IsClass => Kind == PropertyKind.Class;
+        public bool IsColor => Kind == PropertyKind.Color;
+        public bool IsNumeric => Kind == PropertyKind.Number;
+        public bool IsBoolean => Kind == PropertyKind.Boolean;
+        public bool IsChoice => Kind is PropertyKind.Choice or PropertyKind.Class;
+        public bool IsExpression => Kind == PropertyKind.Expression;
+        public bool IsFile => Kind is PropertyKind.Font or PropertyKind.ImageFile;
+        public bool IsStandard => Kind is PropertyKind.Text;
+        public bool CanRemove => !IsClass;
+        /// <summary>Choices for the dropdown: labels on screen, values in the file.</summary>
+        public ChoiceOption[]? Options { get; }
+
+        public ChoiceOption? SelectedOption
+        {
+            get
+            {
+                var v = ConfigDocument.Unquote(Value);
+                return Options?.FirstOrDefault(o => Matches(o, v));
+            }
+            set
+            {
+                if (value == null || Matches(value, ConfigDocument.Unquote(Value))) return;
+                Value = $"'{value.Value}'";
+            }
+        }
+
+        private static bool Matches(ChoiceOption option, string value) =>
+            option.Value.Equals(value, StringComparison.OrdinalIgnoreCase);
 
         public bool BooleanValue
         {
-            get => Value.Trim('\'', '"') == "1";
+            get => ConfigDocument.Unquote(Value) == "1";
             set => Value = value ? "1" : "0";
         }
 
         public decimal? NumericValue
         {
-            get
-            {
-                var val = Value.Trim('\'', '"');
-                if (decimal.TryParse(val, out decimal result))
-                    return result;
-                return null;
-            }
+            get => decimal.TryParse(ConfigDocument.Unquote(Value), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null;
             set
             {
                 if (value.HasValue)
-                    Value = ((int)value.Value).ToString();
+                    Value = value.Value.ToString(value.Value == decimal.Truncate(value.Value) ? "0" : "0.###", CultureInfo.InvariantCulture);
             }
         }
 
@@ -312,45 +181,21 @@ namespace ThemeEditor.ViewModels
         {
             get
             {
-                string val = Value.Trim('\'', '"', '#');
-                if (val.Length >= 6)
-                {
-                    try
-                    {
-                        var r = byte.Parse(val.Substring(0, 2), System.Globalization.NumberStyles.HexNumber);
-                        var g = byte.Parse(val.Substring(2, 2), System.Globalization.NumberStyles.HexNumber);
-                        var b = byte.Parse(val.Substring(4, 2), System.Globalization.NumberStyles.HexNumber);
-                        int alpha = 255;
-                        if (val.Length == 8)
-                        {
-                            // LCD4Linux alpha is inverted: 00 = opaque, ff = transparent
-                            if (int.TryParse(val.Substring(6, 2), System.Globalization.NumberStyles.HexNumber, null, out int aVal))
-                            {
-                                alpha = 255 - aVal;
-                            }
-                        }
-                        return Color.FromArgb((byte)alpha, r, g, b);
-                    }
-                    catch { }
-                }
-                return Colors.White;
+                if (!LcdColor.LooksLikeColor(Value)) return Colors.White;
+                var c = LcdColor.ParseWidgetColor(Value);
+                return Color.FromArgb(c.Alpha, c.Red, c.Green, c.Blue);
             }
-            set
-            {
-                // Convert back to LCD4Linux hex
-                // Note: we invert alpha back
-                int lcdAlpha = 255 - value.A;
-                string hex = $"'{value.R:x2}{value.G:x2}{value.B:x2}{lcdAlpha:x2}'";
-                Value = hex;
-            }
+            set => Value = $"'{LcdColor.FormatWidgetColor(value.R, value.G, value.B, value.A)}'";
         }
 
-        public string[] AlignOptions => new[] { "L", "C", "R" };
-        
-        public string SelectedAlign
+        private static PropertyKind Guess(string key) => key.ToLowerInvariant() switch
         {
-            get => Value.Trim('\'', '"').ToUpper();
-            set => Value = $"'{value}'";
-        }
+            "fcolor" or "color" or "colorhigh" or "colorlow" or "background" or "debugborder" => PropertyKind.Color,
+            "expression" => PropertyKind.Expression,
+            _ => PropertyKind.Text,
+        };
+
+        private static bool IsNumber(string v) =>
+            double.TryParse(ConfigDocument.Unquote(v), NumberStyles.Float, CultureInfo.InvariantCulture, out _);
     }
 }

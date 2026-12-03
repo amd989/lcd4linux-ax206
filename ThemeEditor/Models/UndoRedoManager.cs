@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace ThemeEditor.Models
@@ -18,6 +19,9 @@ namespace ThemeEditor.Models
         public bool CanUndo => _undoStack.Count > 0;
         public bool CanRedo => _redoStack.Count > 0;
 
+        /// <summary>Raised whenever CanUndo or CanRedo may have changed.</summary>
+        public event EventHandler? StateChanged;
+
         public void Push(IUndoableAction action)
         {
             if (IsUndoRedoing) return;
@@ -27,6 +31,7 @@ namespace ThemeEditor.Models
 
             _undoStack.Push(action);
             _redoStack.Clear();
+            StateChanged?.Invoke(this, EventArgs.Empty);
         }
 
         public void Undo()
@@ -40,6 +45,7 @@ namespace ThemeEditor.Models
                 _redoStack.Push(action);
             }
             finally { IsUndoRedoing = false; }
+            StateChanged?.Invoke(this, EventArgs.Empty);
         }
 
         public void Redo()
@@ -53,12 +59,14 @@ namespace ThemeEditor.Models
                 _undoStack.Push(action);
             }
             finally { IsUndoRedoing = false; }
+            StateChanged?.Invoke(this, EventArgs.Empty);
         }
 
         public void Clear()
         {
             _undoStack.Clear();
             _redoStack.Clear();
+            StateChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 }
