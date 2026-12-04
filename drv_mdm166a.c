@@ -336,7 +336,7 @@ static void drv_MDM166A_blit(const int row, const int col, const int height, con
         }
 }
 
-static void drv_MDM166A_Flush()
+static void drv_MDM166A_Flush(void __attribute__ ((unused)) * notused)
 {
 
     int n, x, yb;

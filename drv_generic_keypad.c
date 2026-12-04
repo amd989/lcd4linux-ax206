@@ -38,7 +38,7 @@
 static char *Section = NULL;
 static char *Driver = NULL;
 
-int (*drv_generic_keypad_real_press)() = NULL;
+int (*drv_generic_keypad_real_press)(const int num) = NULL;
 
 int drv_generic_keypad_init(const char *section, const char *driver)
 {

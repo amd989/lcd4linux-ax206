@@ -101,8 +101,8 @@ static RGBA *drv_generic_graphic_FB[LAYERS] = { NULL, };
 static int INVERTED = 0;
 
 /* must be implemented by the real driver */
-void (*drv_generic_graphic_real_blit)() = NULL;
-void (*drv_generic_graphic_real_blit_mirror)() = NULL;
+void (*drv_generic_graphic_real_blit)(const int row, const int col, const int height, const int width) = NULL;
+void (*drv_generic_graphic_real_blit_mirror)(const int row, const int col, const int height, const int width) = NULL;
 int usemirror = 0;
 
 

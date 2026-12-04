@@ -60,7 +60,7 @@ int XRES = 6;                   /* pixel widtht of one char */
 int YRES = 8;                   /* pixel height of one char */
 
 
-void (*drv_generic_blit)() = NULL;
+void (*drv_generic_blit)(const int row, const int col, const int height, const int width) = NULL;
 
 
 static void my_drows(RESULT * result)

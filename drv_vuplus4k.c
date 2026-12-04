@@ -67,7 +67,7 @@
 #define LCD_MODE_BIN                    1
 #endif
 
-typedef enum { false = 0, true = !false } bool;
+#include <stdbool.h>
 
 static char Name[] = "vuplus4k";
 

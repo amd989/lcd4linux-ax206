@@ -88,8 +88,8 @@ static int GPO[MAX_GPOS];
 int GPOS = 0;
 int GPIS = 0;
 
-int (*drv_generic_gpio_real_set)() = NULL;
-int (*drv_generic_gpio_real_get)() = NULL;
+int (*drv_generic_gpio_real_set)(const int num, const int val) = NULL;
+int (*drv_generic_gpio_real_get)(const int num) = NULL;
 
 
 static void drv_generic_gpio_plugin_gpi(RESULT * result, RESULT * arg1)

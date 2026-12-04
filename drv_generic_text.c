@@ -129,8 +129,8 @@ int GOTO_COST = 0;              /* number of bytes a goto command requires */
 int INVALIDATE = 0;             /* re-send a modified userdefined char? */
 
 
-void (*drv_generic_text_real_write)() = NULL;
-void (*drv_generic_text_real_defchar)() = NULL;
+void (*drv_generic_text_real_write)(const int row, const int col, const char *data, const int len) = NULL;
+void (*drv_generic_text_real_defchar)(const int ascii, const unsigned char *matrix) = NULL;
 
 
 static char *LayoutFB = NULL;
