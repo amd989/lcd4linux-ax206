@@ -21,8 +21,11 @@ env:
   # that are almost always real bugs fail the build. Upstream code still has
   # ~35 harmless warnings (unused fgets results, strncpy truncation), so a
   # blanket -Werror would fail on code this fork has not touched.
+  # -std=gnu17: GCC 15 defaults to C23, where `void (*)()` means "no
+  # arguments". Upstream drv_generic.c and evaluator.c rely on the old
+  # unprototyped meaning, so they do not compile as C23.
   WARN_CFLAGS: >-
-    -O2 -g -Wall -Wextra
+    -std=gnu17 -O2 -g -Wall -Wextra
     -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers
     -Werror=implicit-function-declaration -Werror=implicit-int
     -Werror=incompatible-pointer-types -Werror=int-conversion
