@@ -1,13 +1,7 @@
-#define ERREXIT(cinfo,code)  \
-  ((cinfo)->err->msg_code = (code), \
-   (*(cinfo)->err->error_exit) ((j_common_ptr) (cinfo)))
-#define ERREXIT1(cinfo,code,p1)  \
-  ((cinfo)->err->msg_code = (code), \
-   (cinfo)->err->msg_parm.i[0] = (p1), \
-   (*(cinfo)->err->error_exit) ((j_common_ptr) (cinfo)))
-
-#define JERR_OUT_OF_MEMORY "Insufficient memory (case %d)"
-#define JERR_BUFFER_SIZE "Buffer passed to JPEG library is too small"
+/* ERREXIT, ERREXIT1 and the JERR_* message codes come from libjpeg. They used
+ * to be redefined here with the codes as strings, which assigned a pointer
+ * to the int msg_code field. */
+#include <jerror.h>
 
 #define OUTPUT_BUF_SIZE  4096   /* choose an efficiently fwrite'able size */
 

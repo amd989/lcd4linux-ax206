@@ -1,0 +1,7 @@
+<Project>
+  <!-- Applies to every .NET project under this folder (the theme editor and its tests). -->
+  <PropertyGroup>
+    <!-- The solution builds without warnings; keep it that way in CI. -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+</Project>

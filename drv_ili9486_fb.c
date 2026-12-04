@@ -194,7 +194,7 @@ static void drv_ili9486_fb_set_pixel(int x, int y, RGBA pix)
     unsigned char green = pix.G;
     unsigned char blue = pix.B;
 
-    uint32_t data = NULL;
+    uint32_t data = 0;
     SET_BYTE(data, blue, 0);
     SET_BYTE(data, green, 1);
     SET_BYTE(data, red, 2);

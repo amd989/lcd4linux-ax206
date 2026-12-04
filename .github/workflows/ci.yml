@@ -1,6 +1,8 @@
 name: CI Build Test
 
 on:
+  push:
+    branches: [master]
   pull_request:
     branches: [master]
   workflow_dispatch:  # manual trigger from GitHub Actions UI
@@ -8,9 +10,96 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request makes its older runs pointless; cancel them.
+# Runs on master always finish, so every merged commit has a result.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # -Wall -Wextra are reported as annotations; only the classes of warning
+  # that are almost always real bugs fail the build. Upstream code still has
+  # ~35 harmless warnings (unused fgets results, strncpy truncation), so a
+  # blanket -Werror would fail on code this fork has not touched.
+  # -std=gnu17: GCC 15 defaults to C23, where `void (*)()` means "no
+  # arguments". Upstream drv_generic.c and evaluator.c rely on the old
+  # unprototyped meaning, so they do not compile as C23.
+  WARN_CFLAGS: >-
+    -std=gnu17 -O2 -g -Wall -Wextra
+    -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers
+    -Werror=implicit-function-declaration -Werror=implicit-int
+    -Werror=incompatible-pointer-types -Werror=int-conversion
+    -Werror=return-type -Werror=format-security
+
 jobs:
+  # Fast native build, a few minutes, so compile errors show up long before
+  # the emulated package builds below finish. The "everything" build covers
+  # what smoketest.sh checks one driver at a time.
+  build-native:
+    name: build-native (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # What the .deb/.rpm/FreeBSD packages ship. These names must be
+          # present, so a missing library can't silently drop the mqtt plugin.
+          - name: packaged
+            drivers: DPF,VNC,X11
+            plugins: all
+            expect: DPF VNC X11 mqtt meminfo netdev proc_stat
+          # Every driver and plugin whose libraries Ubuntu provides.
+          # TEW673GRU is left out: it calls drv_generic_graphic_real_clear,
+          # which no longer exists, and has not compiled for years.
+          - name: everything
+            drivers: all,!TEW673GRU
+            plugins: all
+            expect: DPF VNC X11 HD44780 Curses mqtt mysql dbus mpd
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential autoconf automake libtool libtool-bin pkg-config \
+            libusb-dev libusb-1.0-0-dev libgd-dev libjpeg-dev libvncserver-dev \
+            libx11-dev libxext-dev libxpm-dev libncurses-dev \
+            libmosquitto-dev libmpdclient-dev libdbus-1-dev libsqlite3-dev \
+            default-libmysqlclient-dev libftdi-dev
+
+      - name: Configure
+        run: |
+          ./bootstrap
+          ./configure --with-drivers='${{ matrix.drivers }}' --with-plugins='${{ matrix.plugins }}' \
+            CFLAGS="$WARN_CFLAGS"
+
+      - name: Build
+        run: |
+          echo "::add-matcher::.github/matchers/gcc.json"
+          make -j"$(nproc)"
+          echo "::remove-matcher owner=gcc::"
+
+      - name: Check drivers and plugins
+        run: |
+          ./lcd4linux -l | tee available.txt
+          missing=""
+          for name in ${{ matrix.expect }}; do
+            grep -qwF "$name" available.txt || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Not built:$missing. configure probably did not find a library; see the Configure step."
+            exit 1
+          fi
+
   build-deb:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     strategy:
       matrix:
         include:
@@ -23,12 +112,15 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+          # The source tree is mounted into the build container; keep the
+          # token out of .git/config there.
+          persist-credentials: false
 
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
 
       - name: Build .deb package
         run: |
@@ -50,6 +142,7 @@ jobs:
 
   build-rpm:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     strategy:
       matrix:
         include:
@@ -60,17 +153,31 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
+
+      - name: Read version from configure.ac
+        id: version
+        run: |
+          version=$(sed -n 's/^AC_INIT(\[[^]]*\], *\[\([^]]*\)\].*/\1/p' configure.ac)
+          if [ -z "$version" ]; then
+            echo "::error file=configure.ac::Could not read the version from AC_INIT"
+            exit 1
+          fi
+          # RPM Version forbids "-"; "." sorts lower, which is right for pre-releases.
+          echo "version=$(echo "$version" | tr - .)" >> "$GITHUB_OUTPUT"
 
       - name: Build .rpm package
+        env:
+          RPM_VERSION: ${{ steps.version.outputs.version }}
         run: |
           docker run --rm --platform ${{ matrix.docker_platform }} \
-            -v "$PWD":/build -w /build \
+            -v "$PWD":/build -w /build -e RPM_VERSION \
             rockylinux:9 bash -c '
               set -e
               dnf install -y epel-release
@@ -81,16 +188,17 @@ jobs:
                 mosquitto-devel \
                 rpm-build git systemd-rpm-macros gettext-devel
               mkdir -p /root/rpmbuild/{SOURCES,SPECS}
-              tar czf /root/rpmbuild/SOURCES/lcd4linux-ax206-0.11.0.tar.gz \
-                --transform "s,^\.,lcd4linux-ax206-0.11.0," \
+              tar czf /root/rpmbuild/SOURCES/lcd4linux-ax206-${RPM_VERSION}.tar.gz \
+                --transform "s,^\.,lcd4linux-ax206-${RPM_VERSION}," \
                 --exclude=.git .
               cp rpm/lcd4linux-ax206.spec /root/rpmbuild/SPECS/
-              rpmbuild -bb --define "_version 0.11.0" /root/rpmbuild/SPECS/lcd4linux-ax206.spec
+              rpmbuild -bb --define "_version ${RPM_VERSION}" /root/rpmbuild/SPECS/lcd4linux-ax206.spec
               echo "=== .rpm build successful ==="
               rpm -qip /root/rpmbuild/RPMS/*/*.rpm
             '
 
   build-themeeditor:
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -110,10 +218,12 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Set up .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: 10.0.x
 
@@ -141,17 +251,25 @@ jobs:
           ls -la publish
 
   build-freebsd:
+    # A self-hosted runner executes whatever the pull request contains, on
+    # your machine. Never run it for pull requests from forks; pushes and
+    # pull requests from branches of this repository (which need write
+    # access to create) are fine.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, freebsd]
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Build lcd4linux
         run: |
           ./bootstrap
-          ./configure --with-drivers=DPF,VNC,X11
+          ./configure --with-drivers=DPF,VNC,X11 CFLAGS="$WARN_CFLAGS"
           make clean
           make
           ./lcd4linux -l

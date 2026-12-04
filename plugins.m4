@@ -314,7 +314,7 @@ fi
 #DBus
 if test "$PLUGIN_DBUS" = "yes"; then
    PKG_CHECK_MODULES(DBUS, dbus-1 >= 1.0.0, HAVE_DBUS="yes", HAVE_DBUS="no")
-   if test "x$HAVE_DBUS" == "xyes"; then
+   if test "x$HAVE_DBUS" = "xyes"; then
       PLUGINS="$PLUGINS plugin_dbus.o"
       PLUGINLIBS="$PLUGINLIBS $DBUS_LIBS"
       CPPFLAGS="$CPPFLAGS $DBUS_CFLAGS"
@@ -525,7 +525,7 @@ fi
 # MQTT (Mosquitto)
 if test "$PLUGIN_MQTT" = "yes"; then
    PKG_CHECK_MODULES(MOSQUITTO, libmosquitto >= 1.0, HAVE_MOSQUITTO="yes", HAVE_MOSQUITTO="no")
-   if test "x$HAVE_MOSQUITTO" == "xyes"; then
+   if test "x$HAVE_MOSQUITTO" = "xyes"; then
       PLUGINS="$PLUGINS plugin_mqtt.o"
       PLUGINLIBS="$PLUGINLIBS $MOSQUITTO_LIBS"
       CPPFLAGS="$CPPFLAGS $MOSQUITTO_CFLAGS"

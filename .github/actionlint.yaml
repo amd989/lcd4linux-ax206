@@ -1,0 +1,4 @@
+self-hosted-runner:
+  # Label of the self-hosted FreeBSD runner used by ci.yml and release.yml.
+  labels:
+    - freebsd
