@@ -65,7 +65,7 @@
 
 #include "drv_generic_graphic.h"
 
-typedef enum { false = 0, true = !false } bool;
+#include <stdbool.h>
 
 static char Name[] = "ili9486_fb";
 

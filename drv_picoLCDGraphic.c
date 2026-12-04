@@ -202,7 +202,7 @@ static int drv_pLG_close(void)
     return 0;
 }
 
-static void drv_pLG_update_img()
+static void drv_pLG_update_img(void __attribute__ ((unused)) * notused)
 {
     unsigned char cmd3[64] = { OUT_REPORT_CMD_DATA };   /* send command + data */
     unsigned char cmd4[64] = { OUT_REPORT_DATA };       /* send data only */
@@ -284,7 +284,7 @@ static void drv_pLG_update_img()
 
 #define _USBLCD_MAX_DATA_LEN          24
 #define IN_REPORT_KEY_STATE           0x11
-static void drv_pLG_update_keypad()
+static void drv_pLG_update_keypad(void __attribute__ ((unused)) * notused)
 {
     static int pressed_key = 0;
 
@@ -333,7 +333,7 @@ static void drv_pLG_blit(const int row, const int col, const int height, const i
 
     /* if "direct updates" have been requested, redraw now */
     if (update <= 0)
-        drv_pLG_update_img();
+        drv_pLG_update_img(NULL);
 }
 
 

@@ -37,8 +37,8 @@
  * int SetVariableString (char *name, char *value)
  *   adds a numerical variable to the evaluator
  *
- * int AddFunction (char *name, int argc, void (*func)())
- *   adds a function to the evaluator
+ * int AddFunction (char *name, int argc, func)
+ *   adds a function to the evaluator (see evaluator.h for the signatures)
  *
  * void DeleteVariables    (void);
  *   frees all allocated variables
@@ -148,7 +148,7 @@ typedef struct {
 typedef struct {
     char *name;
     int argc;
-    void (*func)();
+    EVAL_FUNC func;
 } FUNCTION;
 
 typedef struct _NODE {
@@ -498,8 +498,13 @@ static FUNCTION *FindFunction(const char *name)
 }
 
 
-int AddFunction(const char *name, const int argc, void (*func)())
+int AddFunctionPtr(const char *name, const int argc, EVAL_FUNC func)
 {
+    if (argc > EVAL_MAX_ARGS) {
+        error("Evaluator: function '%s' takes %d arguments, at most %d are supported", name, argc, EVAL_MAX_ARGS);
+        return -1;
+    }
+
     nFunction++;
     Function = realloc(Function, nFunction * sizeof(FUNCTION));
     Function[nFunction - 1].name = strdup(name);
@@ -1094,6 +1099,61 @@ static NODE *Level01(void)
 }
 
 
+/* Cast the stored function back to its real type and call it with exactly
+ * the arguments it declares. The parser pads a short argument list with junk
+ * nodes, so param holds at least f->argc entries. */
+static void CallFunction(const FUNCTION * f, RESULT * result, const int argc, RESULT ** p)
+{
+    typedef RESULT *R;
+
+    if (f->argc < 0) {
+        ((void (*)(R, int, R *)) f->func) (result, argc, p);
+        return;
+    }
+
+    switch (f->argc) {
+    case 0:
+        ((void (*)(R)) f->func) (result);
+        break;
+    case 1:
+        ((void (*)(R, R)) f->func) (result, p[0]);
+        break;
+    case 2:
+        ((void (*)(R, R, R)) f->func) (result, p[0], p[1]);
+        break;
+    case 3:
+        ((void (*)(R, R, R, R)) f->func) (result, p[0], p[1], p[2]);
+        break;
+    case 4:
+        ((void (*)(R, R, R, R, R)) f->func) (result, p[0], p[1], p[2], p[3]);
+        break;
+    case 5:
+        ((void (*)(R, R, R, R, R, R)) f->func) (result, p[0], p[1], p[2], p[3], p[4]);
+        break;
+    case 6:
+        ((void (*)(R, R, R, R, R, R, R)) f->func) (result, p[0], p[1], p[2], p[3], p[4], p[5]);
+        break;
+    case 7:
+        ((void (*)(R, R, R, R, R, R, R, R)) f->func) (result, p[0], p[1], p[2], p[3], p[4], p[5], p[6]);
+        break;
+    case 8:
+        ((void (*)(R, R, R, R, R, R, R, R, R)) f->func) (result, p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]);
+        break;
+    case 9:
+        ((void (*)(R, R, R, R, R, R, R, R, R, R)) f->func) (result, p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7],
+                                                           p[8]);
+        break;
+    case 10:
+        ((void (*)(R, R, R, R, R, R, R, R, R, R, R)) f->func) (result, p[0], p[1], p[2], p[3], p[4], p[5], p[6],
+                                                              p[7], p[8], p[9]);
+        break;
+    default:
+        /* AddFunctionPtr rejects anything larger */
+        break;
+    }
+}
+
+
 static int EvalTree(NODE * Root)
 {
     int i;
@@ -1104,7 +1164,7 @@ static int EvalTree(NODE * Root)
     int freeme = 0;
     char *string = NULL;
     char *s1, *s2;
-    RESULT *param[10];
+    RESULT *param[EVAL_MAX_ARGS];
 
     switch (Root->Token) {
 
@@ -1121,22 +1181,15 @@ static int EvalTree(NODE * Root)
         DelResult(Root->Result);
         /* prepare parameter list */
         argc = Root->Children;
-        if (argc > 10) {
+        if (argc > EVAL_MAX_ARGS) {
             error("evaluator: more than 10 children (operands) not supported!");
-            argc = 10;
+            argc = EVAL_MAX_ARGS;
         }
         for (i = 0; i < argc; i++) {
             EvalTree(Root->Child[i]);
             param[i] = Root->Child[i]->Result;
         }
-        if (Root->Function->argc < 0) {
-            /* Function with variable argument list:  */
-            /* pass number of arguments as first parameter */
-            Root->Function->func(Root->Result, argc, &param);
-        } else {
-            Root->Function->func(Root->Result, param[0], param[1], param[2], param[3], param[4], param[5], param[6],
-                                 param[7], param[8], param[9]);
-        }
+        CallFunction(Root->Function, Root->Result, argc, param);
         return 0;
 
     case T_OPERATOR:

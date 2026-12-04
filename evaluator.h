@@ -50,7 +50,16 @@ int SetVariable(const char *name, RESULT * value);
 int SetVariableNumeric(const char *name, const double value);
 int SetVariableString(const char *name, const char *value);
 
-int AddFunction(const char *name, const int argc, void (*func)());
+/* Plugin functions come in two shapes, chosen by argc at registration:
+ *   argc >= 0:  void f(RESULT *result, RESULT *arg1, ..., RESULT *argN)
+ *   argc <  0:  void f(RESULT *result, int argc, RESULT *argv[])
+ * They are stored as a generic function pointer and cast back to the
+ * matching type before each call. The AddFunction macro does the cast so
+ * the 200-odd registrations keep their old spelling. */
+typedef void (*EVAL_FUNC)(void);
+#define EVAL_MAX_ARGS 10
+int AddFunctionPtr(const char *name, const int argc, EVAL_FUNC func);
+#define AddFunction(name, argc, func) AddFunctionPtr((name), (argc), (EVAL_FUNC) (func))
 
 void DeleteVariables(void);
 void DeleteFunctions(void);
