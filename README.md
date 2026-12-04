@@ -33,42 +33,60 @@ Be aware that AIDA64 is actually Windows software, not the displays themselves. 
 
 Pre-built packages are available for Debian/Ubuntu, Rocky/RHEL/Fedora, and FreeBSD systems. Packages are built automatically by CI for amd64, arm64, and armhf (Debian), x86_64 and aarch64 (RPM), and amd64 (FreeBSD pkg) architectures, so manual cross-compilation is not needed.
 
-### Debian / Ubuntu / Raspberry Pi OS (APT)
+Packages are published to [packages.alejandro.md](https://packages.alejandro.md), a shared repository for all of my projects. One setup script detects your package manager and configures it.
+
+> **Upgrading from the old `amd989.github.io/lcd4linux-ax206` repository?** That repository is frozen at v0.15.1 and no longer receives updates. Run the setup script below once to switch to the new repository; on apt and dnf it also removes the old source and key.
+
+### Debian / Raspberry Pi OS (APT)
+
+Supported releases: bookworm and trixie.
 
 ```bash
-# Add the repository GPG key and source
-curl -fsSL https://amd989.github.io/lcd4linux-ax206/gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/lcd4linux-ax206.gpg
-echo "deb [signed-by=/usr/share/keyrings/lcd4linux-ax206.gpg] https://amd989.github.io/lcd4linux-ax206 stable main" | sudo tee /etc/apt/sources.list.d/lcd4linux-ax206.list
+# Add the repository
+curl -fsSL https://packages.alejandro.md/setup.sh | sudo sh
+
+# Install
+sudo apt install lcd4linux-ax206
+sudo apt install lcd4linux-ax206-themes  # optional
+```
+
+### Ubuntu and other Debian derivatives (APT)
+
+The setup script only recognises Debian codenames, so add the `stable` suite by hand:
+
+```bash
+# Add the repository key and source
+sudo curl -fsSL https://packages.alejandro.md/gpg.key -o /usr/share/keyrings/alejandro-md.asc
+echo "deb [signed-by=/usr/share/keyrings/alejandro-md.asc] https://packages.alejandro.md/deb stable main" | sudo tee /etc/apt/sources.list.d/alejandro-md.list
 
 # Install
 sudo apt update
 sudo apt install lcd4linux-ax206
 ```
 
-Or use the convenience script:
-```bash
-curl -fsSL https://amd989.github.io/lcd4linux-ax206/setup.sh | sudo bash
-```
-
 ### Rocky / RHEL / Fedora (DNF)
 
 ```bash
 # Add the repository
-sudo curl -fsSL https://amd989.github.io/lcd4linux-ax206/setup-rpm.sh | sudo bash
+curl -fsSL https://packages.alejandro.md/setup.sh | sudo sh
 
 # Install
 sudo dnf install lcd4linux-ax206
+sudo dnf install lcd4linux-ax206-themes  # optional
 ```
 
 ### FreeBSD (pkg)
 
 ```bash
-# Add the repository
-curl -fsSL https://amd989.github.io/lcd4linux-ax206/setup-pkg.sh | sudo sh
+# Add the repository (as root)
+fetch -qo - https://packages.alejandro.md/setup.sh | sh
 
 # Install
-sudo pkg install lcd4linux-ax206
+pkg install lcd4linux-ax206
+pkg install lcd4linux-ax206-themes  # optional
 ```
+
+The FreeBSD repository is unsigned: `pkg` cannot verify it with the OpenPGP key used for the deb and rpm channels.
 
 ### What gets installed
 
