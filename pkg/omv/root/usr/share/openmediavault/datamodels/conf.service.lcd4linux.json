@@ -1,0 +1,33 @@
+{
+  "type": "config",
+  "id": "conf.service.lcd4linux",
+  "title": "LCD4Linux",
+  "queryinfo": {
+    "xpath": "//services/lcd4linux",
+    "iterable": false
+  },
+  "properties": {
+    "enable": {
+      "type": "boolean",
+      "default": false
+    },
+    "theme": {
+      "type": "string",
+      "default": ""
+    },
+    "webenable": {
+      "type": "boolean",
+      "default": false
+    },
+    "webport": {
+      "type": "integer",
+      "minimum": 1024,
+      "maximum": 65535,
+      "default": 8085
+    },
+    "webpassword": {
+      "type": "string",
+      "default": ""
+    }
+  }
+}

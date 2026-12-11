@@ -1,0 +1,3 @@
+# Written by openmediavault from Services > LCD4Linux. Changes here are overwritten.
+ASPNETCORE_URLS=http://0.0.0.0:{{ config.webport }}
+ThemeEditor__Password="{{ config.webpassword | replace('\\', '\\\\') | replace('"', '\\"') | replace('$', '\\$') | replace('`', '\\`') }}"

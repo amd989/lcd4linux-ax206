@@ -1,0 +1,16 @@
+Package: lcd4linux-ax206-web
+Version: @VERSION@-1
+Architecture: @ARCH@
+Maintainer: amd989 <amd989@users.noreply.github.com>
+Installed-Size: @INSTALLED_SIZE@
+Depends: lcd4linux-ax206-themes, libc6, libgcc-s1, libstdc++6
+Recommends: lcd4linux-ax206
+Section: utils
+Priority: optional
+Homepage: https://github.com/amd989/lcd4linux-ax206
+Description: Web UI for lcd4linux-ax206 themes
+ A small web server for managing lcd4linux on this machine: preview and
+ apply themes, edit the live config in a canvas editor and restart the
+ display. It is installed disabled; see
+ /usr/share/doc/lcd4linux-ax206-web/README.Debian to turn it on, or use the
+ openmediavault-lcd4linux plugin.

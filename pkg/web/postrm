@@ -1,0 +1,18 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+    remove|purge)
+        if [ -d /run/systemd/system ]; then
+            systemctl daemon-reload || true
+        fi
+        ;;
+esac
+
+# The settings file holds the web UI password. It isn't a conffile (the
+# openmediavault plugin rewrites it), so remove it ourselves on purge.
+if [ "$1" = "purge" ]; then
+    rm -f /etc/default/lcd4linux-ax206-web
+fi
+
+exit 0

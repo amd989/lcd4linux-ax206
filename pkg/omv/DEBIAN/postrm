@@ -1,0 +1,28 @@
+#!/bin/sh
+
+set -e
+
+. /etc/default/openmediavault
+. /usr/share/openmediavault/scripts/helper-functions
+
+case "$1" in
+    purge)
+        dpkg-trigger update-workbench
+        omv_config_delete "/config/services/lcd4linux"
+        rm -f /etc/lcd4linux/.omv-theme
+    ;;
+
+    remove)
+        dpkg-trigger update-workbench
+    ;;
+
+    upgrade|failed-upgrade|abort-install|abort-upgrade|disappear)
+    ;;
+
+    *)
+        echo "postrm called with unknown argument '$1'" >&2
+        exit 1
+    ;;
+esac
+
+exit 0

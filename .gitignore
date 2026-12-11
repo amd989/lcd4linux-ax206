@@ -491,7 +491,7 @@ m4
 config.h
 config.log
 config.status
-lcd4linux
+/lcd4linux
 stamp-h1
 smoketest.log
 git-*
