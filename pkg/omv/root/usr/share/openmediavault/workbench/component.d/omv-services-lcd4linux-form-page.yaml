@@ -1,0 +1,73 @@
+version: "1.0"
+type: component
+data:
+  name: omv-services-lcd4linux-form-page
+  type: formPage
+  config:
+    request:
+      service: LCD4Linux
+      get:
+        method: getSettings
+      post:
+        method: setSettings
+    fields:
+      - type: divider
+        title: _("Display")
+      - type: checkbox
+        name: enable
+        label: _("Enable")
+        value: false
+        hint: _("Runs lcd4linux on the AX206 display connected to this machine.")
+      - type: textInput
+        name: current
+        label: _("Current theme")
+        value: ""
+        readonly: true
+      - type: select
+        name: theme
+        label: _("Theme")
+        placeholder: _("Keep the current config")
+        value: ""
+        valueField: name
+        textField: text
+        store:
+          proxy:
+            service: LCD4Linux
+            get:
+              method: enumerateThemes
+        hint: _("Applied when you pick a different one here, backing up the current config first if it differs. A theme picked or edited in the web UI is left alone until you change this.")
+      - type: divider
+        title: _("Web UI")
+      - type: checkbox
+        name: webenable
+        label: _("Enable")
+        value: false
+        hint: _("Preview and apply themes, edit the config in a canvas editor and restart the display from a browser.")
+      - type: numberInput
+        name: webport
+        label: _("Port")
+        value: 8085
+        validators:
+          min: 1024
+          max: 65535
+          patternType: integer
+          required: true
+      - type: passwordInput
+        name: webpassword
+        label: _("Password")
+        value: ""
+        hint: _("Needed to apply themes, edit the config or restart the display; without it the web UI is read-only. Theme configs can run commands as root, so choose a strong password and keep the port on your local network.")
+    buttons:
+      - text: _("Open web UI")
+        enabledConstraint:
+          operator: truthy
+          arg0:
+            prop: webenable
+        execute:
+          type: url
+          url: "/externalRedirect/{{ ['http://', location() | get('hostname'), ':', webport] | join | encodeuricomponent }}"
+      - template: submit
+      - template: cancel
+        execute:
+          type: url
+          url: "/services"

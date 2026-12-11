@@ -1,0 +1,33 @@
+[
+  {
+    "type": "rpc",
+    "id": "rpc.lcd4linux.setsettings",
+    "params": {
+      "type": "object",
+      "properties": {
+        "enable": {
+          "type": "boolean",
+          "required": true
+        },
+        "theme": {
+          "type": "string",
+          "required": true
+        },
+        "webenable": {
+          "type": "boolean",
+          "required": true
+        },
+        "webport": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535,
+          "required": true
+        },
+        "webpassword": {
+          "type": "string",
+          "required": true
+        }
+      }
+    }
+  }
+]

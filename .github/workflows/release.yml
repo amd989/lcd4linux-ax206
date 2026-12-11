@@ -275,8 +275,44 @@ jobs:
           make distclean 2>/dev/null || true
           rm -rf dist repo
 
+  build-web-deb:
+    # lcd4linux-ax206-web for each architecture (a self-contained .NET build,
+    # cross-published here, so no emulation), and the arch-independent
+    # openmediavault-lcd4linux plugin once, on the amd64 leg.
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        arch: [amd64, arm64, armhf]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Extract version from tag
+        id: version
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Build lcd4linux-ax206-web
+        run: sh pkg/web/build-deb.sh "${{ steps.version.outputs.version }}" "${{ matrix.arch }}" output
+
+      - name: Build openmediavault-lcd4linux
+        if: matrix.arch == 'amd64'
+        run: sh pkg/omv/build-deb.sh "${{ steps.version.outputs.version }}" output
+
+      - name: Upload .deb artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: deb-web-${{ matrix.arch }}
+          path: output/*.deb
+
   release:
-    needs: [build, build-rpm, build-freebsd, build-themeeditor]
+    needs: [build, build-rpm, build-freebsd, build-themeeditor, build-web-deb]
     runs-on: ubuntu-latest
     permissions:
       contents: write

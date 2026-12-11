@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = "configure" ] && [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+    # Restart a running web UI after an upgrade so it serves the new version.
+    # A fresh install stays disabled until someone sets it up.
+    if [ -n "$2" ]; then
+        systemctl try-restart lcd4linux-ax206-web.service || true
+    fi
+fi
+
+exit 0

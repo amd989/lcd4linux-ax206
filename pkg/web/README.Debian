@@ -1,0 +1,33 @@
+lcd4linux-ax206-web
+===================
+
+A web UI to preview and apply themes, edit the live config in a canvas
+editor and restart lcd4linux. It is installed disabled.
+
+On openmediavault, install openmediavault-lcd4linux and turn it on under
+Services > LCD4Linux. The plugin writes the settings below for you.
+
+Elsewhere, create /etc/default/lcd4linux-ax206-web, readable by root only:
+
+    # Listen on every address, port 8085. The default is localhost:5000.
+    ASPNETCORE_URLS=http://0.0.0.0:8085
+    # Needed to apply themes, edit the config or restart lcd4linux.
+    # Without it the web UI is read-only.
+    ThemeEditor__Password="choose-a-strong-one"
+
+then:
+
+    sudo chmod 600 /etc/default/lcd4linux-ax206-web
+    sudo systemctl enable --now lcd4linux-ax206-web
+
+Security: theme configs can run shell commands through exec(), and the web
+UI runs as root, so anyone with the password can run commands as root on
+this machine. Use a strong password and keep the port on your local network,
+or put it behind a reverse proxy with HTTPS.
+
+Other settings, as environment variables in the same file:
+
+    ThemeEditor__Daemon          Command (default), Child or None
+    ThemeEditor__RestartCommand  default: systemctl restart lcd4linux-ax206
+    ThemeEditor__DataDir         default: /usr/share/lcd4linux
+    ThemeEditor__ConfigFile      default: /etc/lcd4linux/lcd4linux.conf

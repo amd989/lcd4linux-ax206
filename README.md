@@ -281,6 +281,25 @@ Theme configs can run shell commands through `exec()`, so anyone who can save th
 
 Readings in the previews use the sample level slider, the same as the desktop editor; the display itself shows the real values.
 
+### Without Docker
+
+The `lcd4linux-ax206-web` package installs the web UI next to the packaged service, with its own runtime (no .NET install needed). It is installed disabled; `/usr/share/doc/lcd4linux-ax206-web/README.Debian` shows how to set the port and password and turn it on. It restarts lcd4linux with `systemctl restart lcd4linux-ax206`.
+
+### OpenMediaVault plugin
+
+On openmediavault 7 or 8, add the repository as above and install the plugin, or pick it under System > Plugins:
+
+```bash
+sudo apt install openmediavault-lcd4linux
+```
+
+It adds Services > LCD4Linux, where you can:
+
+- turn the display on or off,
+- pick one of the bundled themes (applied when you change it there, after backing up a config that differs; a theme picked or edited in the web UI is left alone),
+- turn on the web UI, set its port and password, and open it,
+- read the display and web UI logs under Diagnostics > Logs.
+
 ## Themes
 
 35+ pre-built themes are included in the [`themes/`](themes/) directory, covering system monitors, NAS dashboards, landscape layouts, cyberpunk/terminal styles, and more — in portrait and landscape orientations with color variants for each style.

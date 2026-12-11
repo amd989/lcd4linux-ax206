@@ -1,0 +1,29 @@
+#!/bin/sh
+
+set -e
+
+. /etc/default/openmediavault
+. /usr/share/openmediavault/scripts/helper-functions
+
+case "$1" in
+    configure)
+        # Rebuild the web interface with the new page.
+        dpkg-trigger update-workbench
+
+        echo "Updating configuration database ..."
+        omv-confdbadm create "conf.service.lcd4linux"
+        if [ -n "$2" ]; then
+            omv-confdbadm migrate "conf.service.lcd4linux" "$2"
+        fi
+    ;;
+
+    abort-upgrade|abort-remove|abort-deconfigure)
+    ;;
+
+    *)
+        echo "postinst called with unknown argument '$1'" >&2
+        exit 1
+    ;;
+esac
+
+exit 0

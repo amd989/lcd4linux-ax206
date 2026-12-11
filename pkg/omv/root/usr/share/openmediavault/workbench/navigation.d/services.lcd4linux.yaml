@@ -1,0 +1,7 @@
+version: "1.0"
+type: navigation-item
+data:
+  path: "services.lcd4linux"
+  text: _("LCD4Linux")
+  icon: "mdi:monitor-dashboard"
+  url: "/services/lcd4linux"

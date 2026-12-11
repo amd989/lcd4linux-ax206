@@ -1,0 +1,25 @@
+[Unit]
+Description=Web UI for lcd4linux-ax206 themes
+Documentation=https://github.com/amd989/lcd4linux-ax206#web-ui-and-docker
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/usr/lib/lcd4linux-ax206-web
+# Defaults for a host install next to the lcd4linux-ax206 service. Anything
+# here can be overridden in /etc/default/lcd4linux-ax206-web, which the
+# openmediavault plugin writes. Without a password the web UI is read-only.
+Environment=ASPNETCORE_URLS=http://localhost:5000
+Environment=ThemeEditor__Daemon=Command
+Environment=ThemeEditor__RestartCommand="systemctl restart lcd4linux-ax206"
+Environment=ThemeEditor__DataDir=/usr/share/lcd4linux
+Environment=ThemeEditor__ConfigFile=/etc/lcd4linux/lcd4linux.conf
+EnvironmentFile=-/etc/default/lcd4linux-ax206-web
+# Root: it writes /etc/lcd4linux/lcd4linux.conf, which lcd4linux requires to be
+# private to its owner, and restarts the lcd4linux-ax206 service.
+ExecStart=/usr/lib/lcd4linux-ax206-web/ThemeEditor.Web
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
