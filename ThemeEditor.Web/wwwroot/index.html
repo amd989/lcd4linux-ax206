@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LCD4Linux</title>
+  <link rel="stylesheet" href="app.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>LCD4Linux</h1>
+    <span id="daemon" class="pill">Checking</span>
+    <span class="spacer"></span>
+    <span id="version" class="muted"></span>
+    <button id="signIn" type="button">Sign in</button>
+  </header>
+
+  <p id="readOnly" class="notice" hidden>
+    Read-only. Set a password with <code>ThemeEditor__Password</code> to apply themes, edit the config and restart lcd4linux.
+  </p>
+  <p id="message" class="notice" role="status" hidden></p>
+
+  <main>
+    <section class="card" aria-labelledby="liveTitle">
+      <div class="card-head">
+        <h2 id="liveTitle">On the display</h2>
+        <span id="activeName" class="muted"></span>
+      </div>
+      <div class="screen">
+        <img id="activePreview" alt="Preview of the live config" hidden>
+        <p id="noConfig" class="muted" hidden>No config yet. Apply a theme below.</p>
+      </div>
+      <label class="level">
+        Sample level for live readings
+        <input id="level" type="range" min="0" max="100" value="65">
+        <output id="levelValue">65%</output>
+      </label>
+      <div class="actions">
+        <button id="restart" type="button" data-edit>Restart lcd4linux</button>
+        <button id="editConfig" type="button" data-edit>Edit config</button>
+        <button id="showLog" type="button" data-edit>Log</button>
+      </div>
+
+      <div id="editor" class="panel" hidden>
+        <textarea id="source" spellcheck="false" aria-label="lcd4linux config"></textarea>
+        <div class="actions">
+          <button id="save" type="button" class="primary">Save and restart</button>
+          <button id="saveOnly" type="button">Save</button>
+          <button id="cancelEdit" type="button">Cancel</button>
+        </div>
+      </div>
+
+      <div id="logPanel" class="panel" hidden>
+        <pre id="log"></pre>
+        <div class="actions">
+          <button id="refreshLog" type="button">Refresh</button>
+          <button id="closeLog" type="button">Close</button>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="themesTitle">
+      <div class="card-head">
+        <h2 id="themesTitle">Themes</h2>
+        <input id="filter" type="search" placeholder="Filter" aria-label="Filter themes">
+      </div>
+      <ul id="themes" class="grid"></ul>
+    </section>
+  </main>
+
+  <dialog id="signInDialog">
+    <form id="signInForm" method="dialog">
+      <h2>Sign in</h2>
+      <label>Password <input id="password" type="password" autocomplete="current-password" required></label>
+      <p id="signInError" class="error" hidden></p>
+      <div class="actions">
+        <button type="submit" class="primary">Sign in</button>
+        <button id="cancelSignIn" type="button">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <template id="themeCard">
+    <li class="theme">
+      <img loading="lazy" alt="">
+      <div class="theme-foot">
+        <span class="name"></span>
+        <span class="badge" hidden>Active</span>
+        <button type="button" class="apply" data-edit>Apply</button>
+      </div>
+    </li>
+  </template>
+</body>
+</html>

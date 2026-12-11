@@ -250,6 +250,47 @@ jobs:
           echo "=== ThemeEditor ${{ matrix.rid }} publish successful ==="
           ls -la publish
 
+  build-docker:
+    # The lcd4linux + web UI image. No USB display here, so lcd4linux exits
+    # after starting; the checks cover the web server and how it installs the
+    # config and supervises lcd4linux.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Build image
+        run: docker build --build-arg VERSION=0.0.0-ci -t lcd4linux-ax206:ci .
+
+      - name: Smoke test
+        run: |
+          set -euo pipefail
+          docker run -d --name lcd4linux -p 8080:8080 -e ThemeEditor__Password=ci-password lcd4linux-ax206:ci
+          trap 'docker logs lcd4linux' EXIT
+          for _ in $(seq 30); do curl -fsS http://localhost:8080/api/status > status.json && break; sleep 1; done
+          jq -e '.editing == true and .daemon.mode == "child"' status.json
+
+          curl -fsS http://localhost:8080/api/themes | jq -e 'length > 30'
+          curl -fsS -o preview.png -w '%{content_type}\n' http://localhost:8080/api/themes/Cyberdeck/preview.png | grep -qx image/png
+
+          # Editing needs the password.
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:8080/api/daemon/restart)" = 401
+
+          curl -fsS -u admin:ci-password -H 'Content-Type: application/json' \
+            -d '{"theme":"Cyberdeck"}' http://localhost:8080/api/active/apply | jq -e '.theme == "Cyberdeck"'
+          test "$(docker exec lcd4linux stat -c '%a %U' /etc/lcd4linux/lcd4linux.conf)" = "600 root"
+          test "$(docker exec lcd4linux cat /etc/lcd4linux/.current-theme)" = Cyberdeck
+
+          for _ in $(seq 10); do
+            curl -fsS -u admin:ci-password http://localhost:8080/api/daemon/log | jq -e 'any(.[]; contains("Started lcd4linux"))' && exit 0
+            sleep 1
+          done
+          echo "::error::lcd4linux was not started after the theme was applied"
+          exit 1
+
   build-freebsd:
     # A self-hosted runner executes whatever the pull request contains, on
     # your machine. Never run it for pull requests from forks; pushes and

@@ -40,11 +40,18 @@ namespace ThemeEditor.Rendering
     /// drv_generic_graphic.c: inside a layer later widgets overwrite earlier
     /// pixels, and layer 0 is drawn on top of layer 1 and so on.
     /// </summary>
-    public sealed class ThemeRenderer
+    public sealed class ThemeRenderer : IDisposable
     {
         public const int Layers = 5;
 
         private readonly Dictionary<ConfigSection, (string Key, WidgetRender Render)> _cache = new();
+
+        /// <summary>Frees the cached widget bitmaps. A long-lived renderer can skip this.</summary>
+        public void Dispose()
+        {
+            foreach (var (_, render) in _cache.Values) render.Dispose();
+            _cache.Clear();
+        }
 
         public static DisplayInfo ReadDisplayInfo(Theme theme, PreviewEvaluator evaluator)
         {
