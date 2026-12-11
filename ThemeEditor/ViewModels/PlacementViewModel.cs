@@ -78,7 +78,7 @@ namespace ThemeEditor.ViewModels
         public bool HasWarning => Warning != null;
 
         /// <summary>Resize handles appear on a single selected widget whose size comes from its properties.</summary>
-        public bool CanResize => Widget != null && WidgetSchema.SizeKeys(ClassName, null).WidthKey != null;
+        public bool CanResize => Widget != null && ThemeEditing.CanResize(ClassName);
         public bool ShowHandles => IsSelected && IsOnlySelection && CanResize && !IsLocked;
 
         partial void OnWarningChanged(string? value) => OnPropertyChanged(nameof(HasWarning));

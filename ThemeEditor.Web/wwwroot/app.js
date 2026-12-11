@@ -241,6 +241,7 @@ function wire() {
   $("signIn").addEventListener("click", openSignIn);
   $("signInForm").addEventListener("submit", signIn);
   $("cancelSignIn").addEventListener("click", () => $("signInDialog").close());
+  $("openEditor").addEventListener("click", () => { location.href = "editor.html"; });
   $("restart").addEventListener("click", () => attempt(restartDaemon));
   $("editConfig").addEventListener("click", () => attempt(openEditor));
   $("save").addEventListener("click", () => attempt(() => saveSource(true)));

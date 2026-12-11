@@ -456,9 +456,7 @@ namespace ThemeEditor.ViewModels
         }
 
         /// <summary>A full screen image at the origin is locked so clicks reach the widgets on top of it.</summary>
-        private static bool IsBackground(PlacedWidget placed, DisplayInfo info) =>
-            placed.Placement.WidgetName.Equals("Background", StringComparison.OrdinalIgnoreCase) ||
-            (placed.Left == 0 && placed.Top == 0 && placed.Render.Width >= info.Width && placed.Render.Height >= info.Height);
+        private static bool IsBackground(PlacedWidget placed, DisplayInfo info) => ThemeEditing.IsBackground(placed, info);
 
         private static WriteableBitmap ToAvaloniaBitmap(SKBitmap source)
         {

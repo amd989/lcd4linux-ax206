@@ -253,6 +253,8 @@ See [AX206 Fork Features](https://github.com/amd989/lcd4linux-ax206/wiki/ax206_f
 
 [`ThemeEditor.Web/`](ThemeEditor.Web/) is a small web server for managing lcd4linux on the machine it runs on, such as a NAS. It shows every installed theme with a preview drawn by the same renderer as the desktop editor, applies a theme the way `lcd4linux-theme apply` does (backing up a config that differs), lets you edit the live config in the browser and restarts lcd4linux.
 
+Its editor works like the desktop one: drag widgets with snapping, resize them with handles, align and space a selection, add, duplicate, rename, re-layer and delete widgets, and change properties in a panel that knows each widget class. Undo and redo cover every change, and saving only touches the lines you changed.
+
 The [`Dockerfile`](Dockerfile) builds one image with lcd4linux, the themes and the web UI, which suits TrueNAS SCALE apps, Unraid, Portainer or plain Docker:
 
 ```bash

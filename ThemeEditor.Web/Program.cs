@@ -128,6 +128,22 @@ edit.MapPut("/active/source", async Task<Results<Ok<SaveResult>, ProblemHttpResu
     return TypedResults.Ok(new SaveResult(restart));
 });
 
+// The browser editor: apply steps to config text and render the result. Nothing is written until the
+// browser saves through PUT /active/source.
+edit.MapPost("/editor/edit", Results<Ok<EditResponse>, ProblemHttpResult> (EditRequest request) =>
+{
+    try
+    {
+        return TypedResults.Ok(EditorApi.Edit(request, options.DataDir, DateTime.Now));
+    }
+    catch (Exception ex) when (ex is EditException or InvalidOperationException or ArgumentException)
+    {
+        return TypedResults.Problem(statusCode: 400, title: "Can't make that change", detail: ex.Message);
+    }
+});
+
+edit.MapGet("/editor/files", () => EditorApi.Files(options.DataDir));
+
 edit.MapPost("/daemon/restart", (IDaemonControl daemon, CancellationToken ct) => daemon.RestartAsync(ct));
 
 edit.MapGet("/daemon/log", (IDaemonControl daemon) => daemon.RecentOutput);

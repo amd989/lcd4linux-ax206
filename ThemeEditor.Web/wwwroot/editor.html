@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Edit config - LCD4Linux</title>
+  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="editor.css">
+  <script src="snap.js" defer></script>
+  <script src="editor.js" defer></script>
+</head>
+<body class="editor">
+  <header>
+    <a href="./" class="back">Themes</a>
+    <h1>Config editor</h1>
+    <span id="docState" class="muted"></span>
+    <span class="spacer"></span>
+    <button id="undo" type="button" title="Undo (Ctrl+Z)" disabled>Undo</button>
+    <button id="redo" type="button" title="Redo (Ctrl+Y)" disabled>Redo</button>
+    <button id="save" type="button" title="Save without restarting (Ctrl+S)">Save</button>
+    <button id="saveRestart" type="button" class="primary">Save and restart</button>
+  </header>
+
+  <div class="toolbar" role="toolbar" aria-label="Editing tools">
+    <select id="addClass" aria-label="Add a widget">
+      <option value="">Add widget</option>
+    </select>
+    <button id="duplicate" type="button" title="Duplicate (Ctrl+D)" data-needs="1">Duplicate</button>
+    <button id="delete" type="button" title="Delete (Del)" data-needs="1">Delete</button>
+    <span class="sep"></span>
+    <button type="button" class="icon" data-align="Left" title="Align left edges" data-needs="2">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 2h2v20H3z M7 5h14v5H7z M7 14h8v5H7z"/></svg></button>
+    <button type="button" class="icon" data-align="CenterX" title="Align horizontal centers" data-needs="2">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 2h2v20h-2z M4 5h16v5H4z M7 14h10v5H7z"/></svg></button>
+    <button type="button" class="icon" data-align="Right" title="Align right edges" data-needs="2">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 2h2v20h-2z M3 5h14v5H3z M9 14h8v5H9z"/></svg></button>
+    <button type="button" class="icon" data-align="Top" title="Align top edges" data-needs="2">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 3h20v2H2z M5 7h5v14H5z M14 7h5v8h-5z"/></svg></button>
+    <button type="button" class="icon" data-align="CenterY" title="Align vertical centers" data-needs="2">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 11h20v2H2z M5 4h5v16H5z M14 7h5v10h-5z"/></svg></button>
+    <button type="button" class="icon" data-align="Bottom" title="Align bottom edges" data-needs="2">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 19h20v2H2z M5 3h5v14H5z M14 9h5v8h-5z"/></svg></button>
+    <button type="button" class="icon" data-distribute="Horizontal" title="Space evenly, left to right" data-needs="3">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 3h2v18H2z M20 3h2v18h-2z M9 6h6v12H9z"/></svg></button>
+    <button type="button" class="icon" data-distribute="Vertical" title="Space evenly, top to bottom" data-needs="3">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 2h18v2H3z M3 20h18v2H3z M6 9h12v6H6z"/></svg></button>
+    <span class="sep"></span>
+    <label class="inline">Zoom
+      <select id="zoom">
+        <option value="fit">Fit</option>
+        <option value="1">100%</option>
+        <option value="2">200%</option>
+        <option value="3">300%</option>
+        <option value="4">400%</option>
+      </select>
+    </label>
+    <label class="inline" title="Hold Alt while dragging to turn snapping off for a moment">
+      <input id="snap" type="checkbox" checked> Snap
+    </label>
+    <label class="inline level-inline">Sample level
+      <input id="level" type="range" min="0" max="100" value="65">
+      <output id="levelValue">65%</output>
+    </label>
+  </div>
+
+  <p id="message" class="notice" role="status" hidden></p>
+
+  <div class="workspace">
+    <aside class="side" aria-label="Widgets">
+      <input id="filter" type="search" placeholder="Filter widgets" aria-label="Filter widgets">
+      <div id="layers"></div>
+      <h3 id="unplacedTitle" hidden>Not placed</h3>
+      <ul id="unplaced" class="list"></ul>
+    </aside>
+
+    <div id="stageWrap" class="stage-wrap">
+      <div id="stage" class="stage">
+        <img id="frame" alt="The display as lcd4linux will draw it" draggable="false">
+        <div id="overlay"></div>
+        <svg id="guides" aria-hidden="true"></svg>
+        <div id="marquee" hidden></div>
+      </div>
+    </div>
+
+    <aside id="props" class="side props" aria-label="Properties"></aside>
+  </div>
+
+  <datalist id="fontFiles"></datalist>
+  <datalist id="imageFiles"></datalist>
+</body>
+</html>
