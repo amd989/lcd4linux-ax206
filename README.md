@@ -249,6 +249,38 @@ A visual theme editor is included in the [`ThemeEditor/`](ThemeEditor/) director
 
 See [AX206 Fork Features](https://github.com/amd989/lcd4linux-ax206/wiki/ax206_features#theme-editor) on the wiki for build instructions and usage.
 
+## Web UI and Docker
+
+[`ThemeEditor.Web/`](ThemeEditor.Web/) is a small web server for managing lcd4linux on the machine it runs on, such as a NAS. It shows every installed theme with a preview drawn by the same renderer as the desktop editor, applies a theme the way `lcd4linux-theme apply` does (backing up a config that differs), lets you edit the live config in the browser and restarts lcd4linux.
+
+Its editor works like the desktop one: drag widgets with snapping, resize them with handles, align and space a selection, add, duplicate, rename, re-layer and delete widgets, and change properties in a panel that knows each widget class. Undo and redo cover every change, and saving only touches the lines you changed.
+
+The [`Dockerfile`](Dockerfile) builds one image with lcd4linux, the themes and the web UI, which suits TrueNAS SCALE apps, Unraid, Portainer or plain Docker:
+
+```bash
+docker build -t lcd4linux-ax206 .
+docker run -d --name lcd4linux --restart unless-stopped \
+  --device /dev/bus/usb \
+  -p 8080:8080 \
+  -e ThemeEditor__Password=choose-one \
+  -v lcd4linux-config:/etc/lcd4linux \
+  lcd4linux-ax206
+```
+
+Then open `http://<host>:8080`. Settings are environment variables:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `ThemeEditor__Password` | none | Needed to apply themes, read or edit the live config and restart lcd4linux. Without it the page is read-only. |
+| `ThemeEditor__Daemon` | `Child` in Docker, `Command` otherwise | `Child` runs lcd4linux itself, `Command` runs `ThemeEditor__RestartCommand`, `None` only writes the config. |
+| `ThemeEditor__RestartCommand` | `systemctl restart lcd4linux-ax206` | Used in `Command` mode, for a host install next to the packaged service. |
+| `ThemeEditor__DataDir` | `/usr/share/lcd4linux` | lcd4linux's working directory, holding `themes/` and `fonts/`. |
+| `ThemeEditor__ConfigFile` | `/etc/lcd4linux/lcd4linux.conf` | The config lcd4linux runs. |
+
+Theme configs can run shell commands through `exec()`, so anyone who can save the config can run commands as root on the machine. Use a strong password and keep the port on your local network, or put it behind your NAS's reverse proxy. Outside Docker the server listens on `localhost:5000` unless you set `ASPNETCORE_URLS`.
+
+Readings in the previews use the sample level slider, the same as the desktop editor; the display itself shows the real values.
+
 ## Themes
 
 35+ pre-built themes are included in the [`themes/`](themes/) directory, covering system monitors, NAS dashboards, landscape layouts, cyberpunk/terminal styles, and more — in portrait and landscape orientations with color variants for each style.

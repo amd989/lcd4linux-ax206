@@ -9,6 +9,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ThemeEditor.Tests", "ThemeE
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ThemeEditor.Core", "ThemeEditor.Core\ThemeEditor.Core.csproj", "{CD461475-1B84-4107-BE03-A220EB932C93}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ThemeEditor.Web", "ThemeEditor.Web\ThemeEditor.Web.csproj", "{C7292C43-FDD6-42CE-ACB5-AF57DC8CDF28}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -55,6 +57,18 @@ Global
 		{CD461475-1B84-4107-BE03-A220EB932C93}.Release|x64.Build.0 = Release|Any CPU
 		{CD461475-1B84-4107-BE03-A220EB932C93}.Release|x86.ActiveCfg = Release|Any CPU
 		{CD461475-1B84-4107-BE03-A220EB932C93}.Release|x86.Build.0 = Release|Any CPU
+		{C7292C43-FDD6-42CE-ACB5-AF57DC8CDF28}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{C7292C43-FDD6-42CE-ACB5-AF57DC8CDF28}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{C7292C43-FDD6-42CE-ACB5-AF57DC8CDF28}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{C7292C43-FDD6-42CE-ACB5-AF57DC8CDF28}.Debug|x64.Build.0 = Debug|Any CPU
+		{C7292C43-FDD6-42CE-ACB5-AF57DC8CDF28}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{C7292C43-FDD6-42CE-ACB5-AF57DC8CDF28}.Debug|x86.Build.0 = Debug|Any CPU
+		{C7292C43-FDD6-42CE-ACB5-AF57DC8CDF28}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{C7292C43-FDD6-42CE-ACB5-AF57DC8CDF28}.Release|Any CPU.Build.0 = Release|Any CPU
+		{C7292C43-FDD6-42CE-ACB5-AF57DC8CDF28}.Release|x64.ActiveCfg = Release|Any CPU
+		{C7292C43-FDD6-42CE-ACB5-AF57DC8CDF28}.Release|x64.Build.0 = Release|Any CPU
+		{C7292C43-FDD6-42CE-ACB5-AF57DC8CDF28}.Release|x86.ActiveCfg = Release|Any CPU
+		{C7292C43-FDD6-42CE-ACB5-AF57DC8CDF28}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

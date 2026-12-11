@@ -81,20 +81,10 @@ namespace ThemeEditor.ViewModels
             Entry = entry;
             _document = document;
             _undo = undo;
-            Definition = WidgetSchema.Find(className, entry.Key);
-
-            var kind = Definition?.Kind ?? Guess(entry.Key);
-            // A number field that holds an expression (for example "update tick") stays a text field.
-            if (kind == PropertyKind.Number && Value.Length > 0 && !IsNumber(Value)) kind = PropertyKind.Text;
-            if (kind == PropertyKind.Boolean && Value is not ("0" or "1" or "")) kind = PropertyKind.Text;
-            Kind = kind;
-
-            // A value the list doesn't know (an expression, or an alias such as align 'M')
-            // gets its own entry, so the dropdown still shows what the file says.
-            var current = ConfigDocument.Unquote(Value);
-            Options = Definition?.Options is { } defined && current.Length > 0 && !defined.Any(o => Matches(o, current))
-                ? defined.Append(new ChoiceOption(current, current)).ToArray()
-                : Definition?.Options;
+            var info = ThemeEditing.Describe(className, entry.Key, Value);
+            Definition = info.Definition;
+            Kind = info.Kind;
+            Options = info.Options;
         }
 
         public ConfigEntry Entry { get; }
@@ -158,8 +148,7 @@ namespace ThemeEditor.ViewModels
             }
         }
 
-        private static bool Matches(ChoiceOption option, string value) =>
-            option.Value.Equals(value, StringComparison.OrdinalIgnoreCase);
+        private static bool Matches(ChoiceOption option, string value) => ThemeEditing.Matches(option, value);
 
         public bool BooleanValue
         {
@@ -187,15 +176,5 @@ namespace ThemeEditor.ViewModels
             }
             set => Value = $"'{LcdColor.FormatWidgetColor(value.R, value.G, value.B, value.A)}'";
         }
-
-        private static PropertyKind Guess(string key) => key.ToLowerInvariant() switch
-        {
-            "fcolor" or "color" or "colorhigh" or "colorlow" or "background" or "debugborder" => PropertyKind.Color,
-            "expression" => PropertyKind.Expression,
-            _ => PropertyKind.Text,
-        };
-
-        private static bool IsNumber(string v) =>
-            double.TryParse(ConfigDocument.Unquote(v), NumberStyles.Float, CultureInfo.InvariantCulture, out _);
     }
 }

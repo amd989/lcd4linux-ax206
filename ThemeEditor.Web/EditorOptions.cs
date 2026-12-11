@@ -1,0 +1,50 @@
+namespace ThemeEditor.Web;
+
+/// <summary>How the server restarts lcd4linux after a change.</summary>
+public enum DaemonMode
+{
+    /// <summary>Not managed: changes are written and someone else restarts lcd4linux.</summary>
+    None,
+
+    /// <summary>Run <see cref="EditorOptions.RestartCommand"/>, such as systemctl, for a host install.</summary>
+    Command,
+
+    /// <summary>Run lcd4linux as a child process and restart it directly, for a container.</summary>
+    Child,
+}
+
+/// <summary>
+/// Settings from the "ThemeEditor" section, or ThemeEditor__Name environment
+/// variables. The defaults match the Debian package layout.
+/// </summary>
+public sealed class EditorOptions
+{
+    public const string Section = "ThemeEditor";
+
+    /// <summary>lcd4linux's working directory, holding themes/ and fonts/. Relative paths in configs resolve here.</summary>
+    public string DataDir { get; set; } = "/usr/share/lcd4linux";
+
+    /// <summary>The config lcd4linux runs.</summary>
+    public string ConfigFile { get; set; } = "/etc/lcd4linux/lcd4linux.conf";
+
+    /// <summary>
+    /// Needed for anything that changes the system or shows the live config.
+    /// Left empty, the server is read-only: themes can be browsed and previewed, nothing else.
+    /// </summary>
+    public string? Password { get; set; }
+
+    public DaemonMode Daemon { get; set; } = DaemonMode.Command;
+
+    /// <summary>Shell command for <see cref="DaemonMode.Command"/>.</summary>
+    public string RestartCommand { get; set; } = "systemctl restart lcd4linux-ax206";
+
+    /// <summary>The lcd4linux binary for <see cref="DaemonMode.Child"/>.</summary>
+    public string Lcd4LinuxPath { get; set; } = "/usr/bin/lcd4linux";
+
+    public string ThemesDir => Path.Combine(DataDir, "themes");
+
+    /// <summary>Same marker lcd4linux-theme writes, so the CLI and the web UI agree on the current theme.</summary>
+    public string MarkerFile => Path.Combine(Path.GetDirectoryName(ConfigFile) ?? ".", ".current-theme");
+
+    public bool EditingEnabled => !string.IsNullOrEmpty(Password);
+}

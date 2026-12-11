@@ -120,30 +120,13 @@ namespace ThemeEditor.ViewModels
             SelectedItem?.Layer ??
             Items.Where(i => !i.IsBackground).GroupBy(i => i.Layer).OrderByDescending(g => g.Count()).Select(g => g.Key).FirstOrDefault(1);
 
-        /// <summary>The font most widgets in the theme use, so new text matches.</summary>
-        private string? DefaultFont()
-        {
-            if (_theme == null) return null;
-            var used = _theme.Widgets.Select(w => w.Find("font")?.Value).Where(v => !string.IsNullOrWhiteSpace(v))
-                .GroupBy(v => ConfigDocument.Unquote(v!)).OrderByDescending(g => g.Count()).Select(g => g.Key).FirstOrDefault();
-            if (used != null) return used;
-            var fonts = System.IO.Path.Combine(_theme.WorkspaceRoot, "fonts");
-            if (!System.IO.Directory.Exists(fonts)) return null;
-            var first = System.IO.Directory.EnumerateFiles(fonts, "*.ttf", System.IO.SearchOption.AllDirectories).FirstOrDefault();
-            return first == null ? null : _theme.ToConfigPath(first);
-        }
-
         [RelayCommand]
         private void AddWidget(string className)
         {
             if (_theme == null) return;
             LayoutPlacement? placement = null;
             var error = Record($"Add {className}", () =>
-            {
-                var name = _theme.UniqueWidgetName(className == "Truetype" ? "Text" : className);
-                _theme.AddWidget(name, WidgetSchema.Template(className, className == "Truetype" ? DefaultFont() : null));
-                placement = _theme.AddPlacement(name, DefaultLayer(), Math.Max(1, DisplayHeight / 2 - 10), Math.Max(1, DisplayWidth / 2 - 50));
-            });
+                placement = ThemeEditing.AddWidget(_theme, className, DefaultLayer(), Math.Max(1, DisplayHeight / 2 - 10), Math.Max(1, DisplayWidth / 2 - 50)));
             Finish(error, placement == null ? null : new[] { placement });
         }
 
@@ -174,11 +157,7 @@ namespace ThemeEditor.ViewModels
             var error = Record(sources.Count == 1 ? $"Duplicate {sources[0].Name}" : $"Duplicate {sources.Count} widgets", () =>
             {
                 foreach (var source in sources)
-                {
-                    var name = _theme.UniqueWidgetName(source.Name);
-                    _theme.DuplicateWidget(source.Widget!.Section, name);
-                    created.Add(_theme.AddPlacement(name, source.Layer, source.Row + 10, source.Col + 10));
-                }
+                    if (ThemeEditing.Duplicate(_theme, source.Placement) is { } copy) created.Add(copy);
             });
             Finish(error, created);
         }
@@ -191,13 +170,7 @@ namespace ThemeEditor.ViewModels
             if (targets.Count == 0) return;
             var error = Record(targets.Count == 1 ? $"Delete {targets[0].Name}" : $"Delete {targets.Count} widgets", () =>
             {
-                foreach (var item in targets)
-                {
-                    _theme.RemovePlacement(item.Placement);
-                    // Drop the definition too once nothing places it any more.
-                    if (item.Widget != null && !_theme.IsPlaced(item.Name))
-                        _theme.RemoveWidget(item.Widget.Section);
-                }
+                foreach (var item in targets) ThemeEditing.DeletePlacement(_theme, item.Placement);
             });
             Finish(error, null);
         }
@@ -232,14 +205,7 @@ namespace ThemeEditor.ViewModels
         {
             if (_theme == null || SelectedWidget == null) return;
             var section = SelectedWidget.Section;
-            var value = definition.Default ?? definition.Kind switch
-            {
-                PropertyKind.Color => "'ffffff'",
-                PropertyKind.Number => "0",
-                PropertyKind.Boolean => "0",
-                PropertyKind.Expression => "''",
-                _ => "''",
-            };
+            var value = ThemeEditing.DefaultValue(definition);
             Finish(Record($"Add {definition.Key}", () => _theme.Document.AddEntry(section, definition.Key, value)), null);
         }
 
@@ -295,14 +261,7 @@ namespace ThemeEditor.ViewModels
         public void ResizeTo(PlacementViewModel item, int width, int height, bool changeWidth, bool changeHeight)
         {
             if (_theme == null || item.Widget == null) return;
-            var section = item.Widget.Section;
-            var (wKey, hKey) = WidgetSchema.SizeKeys(item.ClassName, section.Find("direction")?.Value);
-            if (wKey == null || hKey == null) return;
-
-            // A Truetype box only counts when both width and height are set.
-            bool needsBoth = item.ClassName.Equals("Truetype", StringComparison.OrdinalIgnoreCase);
-            if (changeWidth || (needsBoth && section.Find(wKey) == null)) SetOrAdd(section, wKey, Math.Max(1, width));
-            if (changeHeight || (needsBoth && section.Find(hKey) == null)) SetOrAdd(section, hKey, Math.Max(1, height));
+            ThemeEditing.Resize(_theme, item.Widget.Section, width, height, changeWidth, changeHeight);
         }
 
         public void EndResize(PlacementViewModel item)
@@ -312,14 +271,6 @@ namespace ThemeEditor.ViewModels
             var after = _theme.Document.Snapshot();
             UndoManager.Push(new SnapshotAction(_theme.Document, _resizeBefore, after, $"Resize {item.Name}"));
             _resizeBefore = null;
-        }
-
-        private void SetOrAdd(ConfigSection section, string key, int value)
-        {
-            var text = value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            var entry = section.Find(key);
-            if (entry == null) _theme!.Document.AddEntry(section, key, text);
-            else _theme!.Document.SetValue(entry, text);
         }
     }
 }

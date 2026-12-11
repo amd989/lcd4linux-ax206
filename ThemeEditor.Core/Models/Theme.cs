@@ -91,7 +91,14 @@ namespace ThemeEditor.Models
         private static readonly Encoding StrictLatin1 =
             Encoding.GetEncoding("iso-8859-1", EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
 
-        public static Theme Load(string filePath)
+        public static Theme Load(string filePath) => Load(filePath, FindWorkspaceRoot(filePath));
+
+        /// <summary>
+        /// Loads a theme whose relative paths resolve against <paramref name="workspaceRoot"/>,
+        /// for a config that lives away from its fonts and images, such as
+        /// /etc/lcd4linux/lcd4linux.conf run from /usr/share/lcd4linux.
+        /// </summary>
+        public static Theme Load(string filePath, string workspaceRoot)
         {
             var bytes = File.ReadAllBytes(filePath);
             bool bom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
@@ -111,11 +118,18 @@ namespace ThemeEditor.Models
                 text = StrictLatin1.GetString(bytes);
             }
 
-            return new Theme(ConfigDocument.Parse(text), filePath, FindWorkspaceRoot(filePath), bom) { Encoding = encoding };
+            return new Theme(ConfigDocument.Parse(text), filePath, workspaceRoot, bom) { Encoding = encoding };
         }
 
         public static Theme FromText(string text, string workspaceRoot) =>
             new(ConfigDocument.Parse(text), null, workspaceRoot, false);
+
+        /// <summary>
+        /// A theme with new text that saves like this one: same file, workspace,
+        /// byte order mark and encoding (a Latin-1 file stays Latin-1).
+        /// </summary>
+        public Theme WithText(string text) =>
+            new(ConfigDocument.Parse(text), FilePath, WorkspaceRoot, HasBom) { Encoding = Encoding };
 
         /// <summary>
         /// Saves atomically. When <paramref name="filePath"/> is a symlink (such as

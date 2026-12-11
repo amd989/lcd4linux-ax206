@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!--
+    A small web server for managing lcd4linux on the machine it runs on: list
+    and preview themes, apply one, edit the live config and restart the daemon.
+    Built on ThemeEditor.Core, so previews match the desktop editor.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>ThemeEditor.Web</RootNamespace>
+    <!-- Release builds pass -p:Version from the tag; anything else is a development build. -->
+    <Version>0.0.0-dev</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ThemeEditor.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ThemeEditor.Core\ThemeEditor.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- libSkiaSharp.so without fontconfig, so it runs in a slim Linux image. -->
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="2.88.9" />
+  </ItemGroup>
+</Project>
