@@ -29,5 +29,18 @@
         }
       }
     }
+  },
+  {
+    "type": "rpc",
+    "id": "rpc.lcd4linux.getthemepreview",
+    "params": {
+      "type": "object",
+      "properties": {
+        "theme": {
+          "type": "string",
+          "required": true
+        }
+      }
+    }
   }
 ]

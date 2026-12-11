@@ -35,14 +35,28 @@ data:
             service: LCD4Linux
             get:
               method: enumerateThemes
-        hint: _("Applied when you pick a different one here, backing up the current config first if it differs. A theme picked or edited in the web UI is left alone until you change this.")
+        hint: _("Applied when you pick a different one here, backing up the current config first if it differs. A theme picked or edited in the theme editor is left alone until you change this.")
+      # The picked theme's preview.png, or the current theme's for "Keep the
+      # current config", served by download.php with the OMV session. It
+      # follows the picker before you save.
+      - type: image
+        name: preview
+        value: "download.php?service=LCD4Linux&method=getThemePreview&params=%7B%22theme%22%3A%22%22%7D"
+        height: 240
+        submitValue: false
+        modifiers:
+          - type: value
+            deps:
+              - theme
+            typeConfig: >-
+              download.php?service=LCD4Linux&method=getThemePreview&params={{ ['{"theme":"', theme, '"}'] | join | encodeuricomponent }}
       - type: divider
-        title: _("Web UI")
+        title: _("Theme editor")
       - type: checkbox
         name: webenable
         label: _("Enable")
         value: false
-        hint: _("Preview and apply themes, edit the config in a canvas editor and restart the display from a browser.")
+        hint: _("Edit themes on a canvas in your browser, preview and apply them, and restart the display. It runs on its own port.")
       - type: numberInput
         name: webport
         label: _("Port")
@@ -56,9 +70,9 @@ data:
         name: webpassword
         label: _("Password")
         value: ""
-        hint: _("Needed to apply themes, edit the config or restart the display; without it the web UI is read-only. Theme configs can run commands as root, so choose a strong password and keep the port on your local network.")
+        hint: _("Needed to apply themes, edit the config or restart the display; without it the theme editor is read-only. Theme configs can run commands as root, so choose a strong password and keep the port on your local network.")
     buttons:
-      - text: _("Open web UI")
+      - text: _("Open theme editor")
         enabledConstraint:
           operator: truthy
           arg0:

@@ -296,9 +296,9 @@ sudo apt install openmediavault-lcd4linux
 It adds Services > LCD4Linux, where you can:
 
 - turn the display on or off,
-- pick one of the bundled themes (applied when you change it there, after backing up a config that differs; a theme picked or edited in the web UI is left alone),
-- turn on the web UI, set its port and password, and open it,
-- read the display and web UI logs under Diagnostics > Logs.
+- pick one of the bundled themes, with a preview of the one you pick (applied when you change it there, after backing up a config that differs; a theme picked or edited in the theme editor is left alone),
+- turn on the theme editor (the web UI above), set its port and password, and open it,
+- read the display and theme editor logs under Diagnostics > Logs.
 
 ## Themes
 

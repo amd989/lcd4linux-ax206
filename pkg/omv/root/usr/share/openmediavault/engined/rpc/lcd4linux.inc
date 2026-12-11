@@ -14,6 +14,8 @@ class OMVRpcServiceLCD4Linux extends \OMV\Rpc\ServiceAbstract
     const THEMES_DIR = "/usr/share/lcd4linux/themes";
     const CONFIG_FILE = "/etc/lcd4linux/lcd4linux.conf";
     const MARKER_FILE = "/etc/lcd4linux/.current-theme";
+    // 1x1 transparent PNG, shown when there is no preview to show.
+    const BLANK_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
     public function getName()
     {
@@ -25,6 +27,8 @@ class OMVRpcServiceLCD4Linux extends \OMV\Rpc\ServiceAbstract
         $this->registerMethod("getSettings");
         $this->registerMethod("setSettings");
         $this->registerMethod("enumerateThemes");
+        // Served as an image by download.php, for the preview on the settings page.
+        $this->registerMethod("getThemePreview", null, ["allowlist" => ["download"]]);
     }
 
     public function getSettings($params, $context)
@@ -40,7 +44,7 @@ class OMVRpcServiceLCD4Linux extends \OMV\Rpc\ServiceAbstract
     {
         $this->validateMethodContext($context, ["role" => OMV_ROLE_ADMINISTRATOR]);
         // Shown on the form only.
-        unset($params["current"]);
+        unset($params["current"], $params["preview"]);
         $this->validateMethodParams($params, "rpc.lcd4linux.setsettings");
 
         $theme = $params["theme"];
@@ -78,6 +82,43 @@ class OMVRpcServiceLCD4Linux extends \OMV\Rpc\ServiceAbstract
     }
 
     /**
+     * The preview picture a theme ships, for the image under the theme
+     * picker. An empty name means the theme the display runs now. Only
+     * installed theme names are looked up, so the path can't be steered
+     * elsewhere. No file name is returned, so the browser shows the picture
+     * instead of downloading it.
+     */
+    public function getThemePreview($params, $context)
+    {
+        $this->validateMethodContext($context, ["role" => OMV_ROLE_ADMINISTRATOR]);
+        $this->validateMethodParams($params, "rpc.lcd4linux.getthemepreview");
+
+        $current = $params["theme"] === "";
+        $theme = $current ? $this->markerTheme() : $params["theme"];
+        $path = self::THEMES_DIR . "/" . $theme . "/preview.png";
+        if ($theme === "" || !in_array($theme, $this->themeNames(), true) || !is_file($path)) {
+            return [
+                "content" => base64_decode(self::BLANK_PNG),
+                "headers" => ["Content-Type" => "image/png", "Cache-Control" => "no-store"]
+            ];
+        }
+        return [
+            "filepath" => $path,
+            "headers" => [
+                "Content-Type" => "image/png",
+                // The current theme changes when one is applied; the pictures don't.
+                "Cache-Control" => $current ? "no-store" : "private, max-age=3600"
+            ]
+        ];
+    }
+
+    /** The theme name lcd4linux-theme and the web UI recorded, or "". */
+    private function markerTheme()
+    {
+        return is_readable(self::MARKER_FILE) ? trim(file_get_contents(self::MARKER_FILE)) : "";
+    }
+
+    /**
      * Theme folders that hold a config, as lcd4linux-theme lists them. Only
      * plain names are offered, so a name is safe to pass to the shell.
      */
@@ -100,7 +141,7 @@ class OMVRpcServiceLCD4Linux extends \OMV\Rpc\ServiceAbstract
         if (!file_exists(self::CONFIG_FILE)) {
             return gettext("None yet");
         }
-        $name = is_readable(self::MARKER_FILE) ? trim(file_get_contents(self::MARKER_FILE)) : "";
+        $name = $this->markerTheme();
         if ($name === "") {
             return gettext("A custom config");
         }

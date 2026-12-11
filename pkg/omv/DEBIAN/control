@@ -10,5 +10,5 @@ Priority: optional
 Homepage: https://github.com/amd989/lcd4linux-ax206
 Description: openmediavault plugin for lcd4linux on AX206 USB displays
  Adds Services > LCD4Linux: turn the display on or off, pick one of the
- bundled themes, and run a web UI that previews themes and edits the live
- config in a canvas editor.
+ bundled themes with a preview, and run a browser theme editor that edits
+ the live config on a canvas.
