@@ -206,7 +206,7 @@ namespace ThemeEditor.Tests
         }
 
         private static string UpsideDownOnPort5(string theme) =>
-            File.ReadAllText(ThemeFile(theme)).Replace("'usb0'", "'usb:1-5'").Replace("    Orientation 1\n", "    Orientation 3\n");
+            File.ReadAllText(ThemeFile(theme)).Replace("'usb0'", "'usb:1-5'").Replace("\n    Orientation 1", "\n    Orientation 3");
 
         [Fact]
         public async Task TwoBackupsInTheSameSecondAreBothKept()
