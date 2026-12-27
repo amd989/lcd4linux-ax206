@@ -332,6 +332,8 @@ Then open `http://<host>:8080`. Settings are environment variables:
 
 Theme configs can run shell commands through `exec()`, so anyone who can save the config can run commands as root on the machine. Use a strong password and keep the port on your local network, or put it behind your NAS's reverse proxy. Outside Docker the server listens on `localhost:5000` unless you set `ASPNETCORE_URLS`.
 
+The NAS and OPNSense themes also mirror the display over VNC. To see the mirror from another machine, add `-p 5900:5900` to `docker run` and point a VNC client at `<host>:5900`. The bundled themes set no VNC password, so anyone who can reach that port can watch the display. Only publish it on a trusted network, or add a `Password` to the config's `Display VNC` section. With host networking the port is open without `-p`. A second display with such a theme gets the next free port, `5901`, so publish that one too.
+
 Readings in the previews use the sample level slider, the same as the desktop editor; the display itself shows the real values.
 
 With more than one display, a picker at the top of the page chooses the one you preview, edit, restart and read the log of. In Docker, which runs one lcd4linux per display, "Add display" and "Remove display" are on the page too. Adding the second one also asks which USB port the first is on, so the two can't swap. On a host install, add and remove displays with `lcd4linux-theme`, as described in [More than one display](#more-than-one-display).
