@@ -1,6 +1,7 @@
 /*
  * Stands in for libusb-1.0 so the DPF driver can be tested without a display.
- * Built as a shared library and loaded with LD_PRELOAD; see dpf-ports.sh.
+ * Built as a shared library and loaded with LD_PRELOAD; see dpf-ports.sh and
+ * dpf-unplug.sh.
  *
  * FAKE_USB lists the connected devices in the order libusb reports them,
  * separated by spaces. Each is a USB path such as 1-5 or 2-1.4, optionally
@@ -14,6 +15,12 @@
  * FAKE_USB_DIR gets a <path>.log per display with the backlight commands and
  * picture transfers it received, and a <path>.lock that makes a claimed
  * display busy for other processes, as the kernel does.
+ *
+ * A test can create these files there while a process runs:
+ *   <path>.unplugged  the display is unplugged while this exists. A handle that
+ *                     noticed stays dead after a replug, as with the kernel.
+ *   <path>.glitch     holds a libusb error code. The next transfer fails with it
+ *                     and removes the file; the display stays connected.
  *
  * Whatever is still open or allocated at exit is reported as "LEAK".
  */
@@ -46,6 +53,7 @@ struct libusb_device_handle {
     libusb_device *dev;
     int lock;
     int asked_size;
+    int gone;
 };
 
 static struct libusb_device devices[MAX_DEVICES];
@@ -64,6 +72,37 @@ static void record(const libusb_device * dev, const char *format, ...)
     vfprintf(f, format, args);
     va_end(args);
     fclose(f);
+}
+
+static FILE *open_marker(const libusb_device * dev, const char *kind, char name[512])
+{
+    snprintf(name, 512, "%s/%s.%s", getenv("FAKE_USB_DIR"), dev->path, kind);
+    return fopen(name, "r");
+}
+
+static int is_unplugged(const libusb_device * dev)
+{
+    char name[512];
+    FILE *f = open_marker(dev, "unplugged", name);
+    if (f == NULL)
+        return 0;
+    fclose(f);
+    return 1;
+}
+
+/* Returns the error a test asked for, once, or 0. */
+static int take_glitch(const libusb_device * dev)
+{
+    char name[512];
+    int code = 0;
+    FILE *f = open_marker(dev, "glitch", name);
+    if (f == NULL)
+        return 0;
+    if (fscanf(f, "%d", &code) != 1)
+        code = LIBUSB_ERROR_OTHER;
+    fclose(f);
+    unlink(name);
+    return code;
 }
 
 __attribute__((constructor))
@@ -111,10 +150,12 @@ ssize_t libusb_get_device_list(libusb_context * ctx, libusb_device *** list)
     if (getenv("FAKE_USB_LIST_FAILS"))
         return LIBUSB_ERROR_NO_MEM;
     *list = calloc(device_count + 1, sizeof(**list));
+    int count = 0;
     for (int i = 0; i < device_count; i++)
-        (*list)[i] = &devices[i];
+        if (!is_unplugged(&devices[i]))
+            (*list)[count++] = &devices[i];
     lists++;
-    return device_count;
+    return count;
 }
 
 void libusb_free_device_list(libusb_device ** list, int unref)
@@ -188,6 +229,20 @@ int libusb_bulk_transfer(libusb_device_handle * handle, unsigned char endpoint, 
                          int *transferred, unsigned int timeout)
 {
     (void) timeout;
+    *transferred = 0;
+
+    if (!handle->gone && is_unplugged(handle->dev)) {
+        handle->gone = 1;
+        record(handle->dev, "gone\n");
+    }
+    if (handle->gone)
+        return LIBUSB_ERROR_NO_DEVICE;
+
+    int glitch = take_glitch(handle->dev);
+    if (glitch) {
+        record(handle->dev, "glitch %d\n", glitch);
+        return glitch;
+    }
     *transferred = length;
 
     if (!(endpoint & LIBUSB_ENDPOINT_IN)) {

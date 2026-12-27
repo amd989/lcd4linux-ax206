@@ -103,6 +103,9 @@ jobs:
       - name: Test lcd4linux-theme
         run: sh tests/lcd4linux-theme.sh
 
+      - name: Test unplugging a display
+        run: sh tests/dpf-unplug.sh ./lcd4linux
+
   build-deb:
     runs-on: ubuntu-latest
     timeout-minutes: 60
