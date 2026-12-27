@@ -71,9 +71,14 @@
 /**
  * Open DPF device.
  * 
- * Device must be string in the form "usbX" or "dpfX", with X = 0 .. number of connected dpfs.
- * The open function will scan the USB bus and return a handle to access dpf #X.
- * If dpf #X is not found, returns NULL.
+ * Device must be a string in one of these forms:
+ *   "usbX" or "dpfX"  the dpf at position X = 0 .. 9 in the USB device list. The order can
+ *                     change after a reboot or replug, so use this with a single dpf only.
+ *   "usb:BUS-PORT"    the dpf plugged into that physical USB port, such as "usb:1-5", or
+ *                     "usb:1-5.2" behind a hub: the name Linux gives it in
+ *                     /sys/bus/usb/devices.
+ * The open function will scan the USB bus and return a handle to access that dpf.
+ * If it is not found, returns NULL.
  *
  * \param dev	device name to open
  * \return		device handle or NULL
@@ -535,12 +540,81 @@ typedef
 static int wrap_scsi(DPFContext * h, unsigned char *cmd, int cmdlen, char out,
                      unsigned char *data, unsigned long block_len);
 
+/* A USB device tree is at most 7 levels deep, so a port path has up to 7 numbers. */
+#define MAX_PORT_DEPTH 7
+#define PORT_NAME_SIZE sizeof("usb:255-255.255.255.255.255.255.255")
+
+/* Reads a number from 1 to 255 and moves *s past it. Returns 0 if there is none. */
+static int parse_port_number(const char **s)
+{
+    int n = 0;
+
+    while (**s >= '0' && **s <= '9') {
+        n = n * 10 + (*(*s)++ - '0');
+        if (n > 255)
+            return 0;
+    }
+    return n;
+}
+
+/* Splits "usb:1-5.2" into bus 1 and ports 5, 2. Returns the number of ports, or 0 if it is malformed. */
+static int parse_usb_path(const char *dev, uint8_t * bus, uint8_t ports[MAX_PORT_DEPTH])
+{
+    int depth = 0;
+    char separator = '-';
+
+    if (strncmp(dev, "usb:", 4) != 0)
+        return 0;
+    dev += 4;
+
+    if ((*bus = parse_port_number(&dev)) == 0)
+        return 0;
+    do {
+        if (*dev++ != separator || depth == MAX_PORT_DEPTH)
+            return 0;
+        if ((ports[depth++] = parse_port_number(&dev)) == 0)
+            return 0;
+        separator = '.';
+    } while (*dev != '\0');
+
+    return depth;
+}
+
+/* Names the physical port of a device the way parse_usb_path() reads it. */
+static void format_usb_path(libusb_device * d, char name[PORT_NAME_SIZE])
+{
+    uint8_t ports[MAX_PORT_DEPTH];
+    int depth = libusb_get_port_numbers(d, ports, MAX_PORT_DEPTH);
+    int i, len;
+
+    if (depth <= 0) {
+        snprintf(name, PORT_NAME_SIZE, "an unknown port");
+        return;
+    }
+    len = snprintf(name, PORT_NAME_SIZE, "usb:%d", libusb_get_bus_number(d));
+    for (i = 0; i < depth; i++)
+        len += snprintf(name + len, PORT_NAME_SIZE - len, "%c%d", i == 0 ? '-' : '.', ports[i]);
+}
+
+static int is_at_usb_path(libusb_device * d, uint8_t bus, const uint8_t * ports, int depth)
+{
+    uint8_t actual[MAX_PORT_DEPTH];
+
+    return libusb_get_bus_number(d) == bus && libusb_get_port_numbers(d, actual, MAX_PORT_DEPTH) == depth
+        && memcmp(actual, ports, depth) == 0;
+}
+
 /**
  * Open DPF device.
  * 
- * Device must be string in the form "usbX" or "dpfX", with X = 0 .. number of connected dpfs.
- * The open function will scan the USB bus and return a handle to access dpf #X.
- * If dpf #X is not found, returns NULL.
+ * Device must be a string in one of these forms:
+ *   "usbX" or "dpfX"  the dpf at position X = 0 .. 9 in the USB device list. The order can
+ *                     change after a reboot or replug, so use this with a single dpf only.
+ *   "usb:BUS-PORT"    the dpf plugged into that physical USB port, such as "usb:1-5", or
+ *                     "usb:1-5.2" behind a hub: the name Linux gives it in
+ *                     /sys/bus/usb/devices.
+ * The open function will scan the USB bus and return a handle to access that dpf.
+ * If it is not found, returns NULL.
  *
  * \param dev	device name to open
  * \return		device handle or NULL
@@ -549,20 +623,29 @@ DPFAXHANDLE dpf_ax_open(const char *dev)
 {
     DPFContext *dpf;
     int index = -1;
-    libusb_device_handle *u;
+    uint8_t bus = 0;
+    uint8_t ports[MAX_PORT_DEPTH];
+    int depth = 0;
+    libusb_device_handle *u = NULL;
     libusb_device **devs;
     ssize_t cnt;
     int r, i;
     int enumeration = 0;
-    struct libusb_device *d = NULL;
+    libusb_device *d = NULL;
     struct libusb_device_descriptor desc;
+    char name[PORT_NAME_SIZE];
 
-    if (dev && strlen(dev) == 4 && (strncmp(dev, "usb", 3) == 0 || strncmp(dev, "dpf", 3) == 0))
+    if (strlen(dev) == 4 && (strncmp(dev, "usb", 3) == 0 || strncmp(dev, "dpf", 3) == 0))
         index = dev[3] - '0';
-
     if (index < 0 || index > 9) {
-        fprintf(stderr, "dpf_ax_open: wrong device '%s'. Please specify a string like 'usb0'\n", dev);
-        return NULL;
+        index = -1;
+        depth = parse_usb_path(dev, &bus, ports);
+        if (depth == 0) {
+            fprintf(stderr,
+                    "dpf_ax_open: wrong device '%s'. Please specify a string like 'usb0', or 'usb:1-5' for a physical USB port\n",
+                    dev);
+            return NULL;
+        }
     }
 
     r = libusb_init(NULL);
@@ -573,53 +656,53 @@ DPFAXHANDLE dpf_ax_open(const char *dev)
 
     cnt = libusb_get_device_list(NULL, &devs);
     if (cnt < 0) {
+        fprintf(stderr, "dpf_ax_open: failed to list USB devices, error %d\n", (int) cnt);
         libusb_exit(NULL);
-        fprintf(stderr, "dpf_ax_open: libusb_init failed with error %d\n", r);
         return NULL;
     }
 
-    for (i = 0; devs[i]; i++) {
-        r = libusb_get_device_descriptor(devs[i], &desc);
-        if (r < 0) {
-            fprintf(stderr, "dpf_ax_open: failed to get device descriptor");
-            return NULL;
-        }
+    // Look at every device, so the log shows which port each dpf is on.
+    for (i = 0; i < cnt; i++) {
+        if (libusb_get_device_descriptor(devs[i], &desc) < 0)
+            continue;
+        if (desc.idVendor != AX206_VID || desc.idProduct != AX206_PID)
+            continue;
 
-        if ((desc.idVendor == AX206_VID) && (desc.idProduct == AX206_PID)) {
-            fprintf(stderr, "dpf_ax_open: found AX206 #%d\n", enumeration + 1);
-            if (enumeration == index) {
-                d = devs[i];
-                break;
-            } else {
-                enumeration++;
-            }
-        }
+        format_usb_path(devs[i], name);
+        fprintf(stderr, "dpf_ax_open: found AX206 usb%d at %s\n", enumeration, name);
+        if (depth > 0 ? is_at_usb_path(devs[i], bus, ports, depth) : enumeration == index)
+            d = devs[i];
+        enumeration++;
     }
 
     if (!d) {
         fprintf(stderr, "dpf_ax_open: no matching USB device '%s' found!\n", dev);
+        libusb_free_device_list(devs, 1);
+        libusb_exit(NULL);
+        return NULL;
+    }
+
+    r = libusb_open(d, &u);
+    libusb_free_device_list(devs, 1);
+    if ((r != 0) || (u == NULL)) {
+        fprintf(stderr, "dpf_ax_open: failed to open usb device '%s'!\n", dev);
+        libusb_exit(NULL);
+        return NULL;
+    }
+
+    if (libusb_claim_interface(u, 0) < 0) {
+        fprintf(stderr, "dpf_ax_open: failed to claim usb device '%s'! Is another lcd4linux using it?\n", dev);
+        libusb_close(u);
+        libusb_exit(NULL);
         return NULL;
     }
 
     dpf = (DPFContext *) malloc(sizeof(DPFContext));
     if (!dpf) {
         fprintf(stderr, "dpf_ax_open: error allocation memory.\n");
-        return NULL;
-    }
-
-    r = libusb_open(d, &u);
-    if ((r != 0) || (u == NULL)) {
-        fprintf(stderr, "dpf_ax_open: failed to open usb device '%s'!\n", dev);
-        free(dpf);
-        return NULL;
-    }
-
-    libusb_free_device_list(devs, 1);
-
-    if (libusb_claim_interface(u, 0) < 0) {
-        fprintf(stderr, "dpf_ax_open: failed to claim usb device!\n");
+        libusb_release_interface(u, 0);
         libusb_close(u);
-        free(dpf);
+        libusb_exit(NULL);
         return NULL;
     }
 
@@ -655,6 +738,7 @@ void dpf_ax_close(DPFAXHANDLE h)
 
     libusb_release_interface(dpf->udev, 0);
     libusb_close(dpf->udev);
+    libusb_exit(NULL);
     free(dpf);
 }
 
