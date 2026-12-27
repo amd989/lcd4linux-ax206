@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace ThemeEditor.Models
@@ -22,6 +23,20 @@ namespace ThemeEditor.Models
 
         /// <summary>A quoted Port with nothing in it that needs escaping. Anything else is an expression.</summary>
         private static readonly Regex PlainPort = new(@"^(['""])([A-Za-z0-9:._/-]+)\1$", RegexOptions.Compiled);
+
+        private static readonly Regex PhysicalPort = new(@"\Ausb:([1-9][0-9]{0,2})-([1-9][0-9]{0,2})(?:\.([1-9][0-9]{0,2})){0,6}\z", RegexOptions.Compiled);
+
+        /// <summary>
+        /// True for a physical USB port as the DPF driver reads it, usb:BUS-PORT[.PORT...],
+        /// rather than usb0, which is a position in a list that can change.
+        /// </summary>
+        public static bool IsPhysicalPort(string? port) =>
+            port != null && PhysicalPort.Match(port) is { Success: true } match &&
+            match.Groups.Cast<Group>().Skip(1).SelectMany(g => g.Captures)
+                .All(number => int.Parse(number.ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture) <= 255);
+
+        /// <summary>True when the config drives an AX206 display, which is what Port and Orientation are about.</summary>
+        public static bool IsAx206(Theme config) => HasDriver(config.Display, "DPF");
 
         public static DisplaySettings Read(Theme config)
         {

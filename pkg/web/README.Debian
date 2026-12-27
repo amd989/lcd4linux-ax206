@@ -29,5 +29,8 @@ Other settings, as environment variables in the same file:
 
     ThemeEditor__Daemon          Command (default), Child or None
     ThemeEditor__RestartCommand  default: systemctl restart lcd4linux-ax206
+    ThemeEditor__DisplayRestartCommand
+                                 the same for an added display, default:
+                                 systemctl restart lcd4linux-ax206@{display}
     ThemeEditor__DataDir         default: /usr/share/lcd4linux
     ThemeEditor__ConfigFile      default: /etc/lcd4linux/lcd4linux.conf

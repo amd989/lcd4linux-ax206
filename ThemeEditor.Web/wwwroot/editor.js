@@ -7,6 +7,9 @@
 
 const $ = (id) => document.getElementById(id);
 
+// The display being edited; empty for the first one.
+const display = new URLSearchParams(location.search).get("display") || "";
+
 const S = {
   password: sessionStorage.getItem("lcd4linux.password"),
   text: null,               // config being edited
@@ -32,7 +35,7 @@ function authHeaders() {
 async function api(path, { method = "GET", body, text = false } = {}) {
   const headers = authHeaders();
   if (body !== undefined) headers["Content-Type"] = "application/json";
-  const response = await fetch("api" + path, {
+  const response = await fetch("api" + path + (display ? "?display=" + encodeURIComponent(display) : ""), {
     method, headers, cache: "no-store",
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -662,5 +665,10 @@ async function load() {
   } catch { /* suggestions are optional */ }
 }
 
+if (display) {
+  $("back").href = "./?display=" + encodeURIComponent(display);
+  $("displayName").textContent = display;
+  $("displayName").hidden = false;
+}
 wire();
 load();
