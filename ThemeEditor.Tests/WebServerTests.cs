@@ -188,6 +188,44 @@ namespace ThemeEditor.Tests
         }
 
         [Fact]
+        public async Task ApplyKeepsThePortAndOrientationOfTheDisplay()
+        {
+            Directory.CreateDirectory(_etc);
+            File.WriteAllText(ConfigFile, UpsideDownOnPort5("SimpleBlue"));
+
+            using var client = Server();
+            (await client.PostAsJsonAsync("/api/active/apply", new { theme = "SimpleRed" })).EnsureSuccessStatusCode();
+
+            Assert.Equal(UpsideDownOnPort5("SimpleRed"), File.ReadAllText(ConfigFile));
+            var status = await client.GetFromJsonAsync<JsonElement>("/api/status");
+            Assert.False(status.GetProperty("active").GetProperty("modified").GetBoolean());
+
+            // The same theme again changes nothing, so there is nothing to back up.
+            var again = await client.PostAsJsonAsync("/api/active/apply", new { theme = "SimpleRed" });
+            Assert.Equal(JsonValueKind.Null, (await again.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("backup").ValueKind);
+        }
+
+        private static string UpsideDownOnPort5(string theme) =>
+            File.ReadAllText(ThemeFile(theme)).Replace("'usb0'", "'usb:1-5'").Replace("\n    Orientation 1", "\n    Orientation 3");
+
+        [Fact]
+        public async Task TwoBackupsInTheSameSecondAreBothKept()
+        {
+            Directory.CreateDirectory(_etc);
+            using var client = Server();
+            var contents = new List<string>();
+            var backups = new List<string>();
+            for (int i = 0; i < 4; i++)
+            {
+                contents.Add($"# mine {i}\n" + File.ReadAllText(ThemeFile("SimpleBlue")));
+                File.WriteAllText(ConfigFile, contents[i]);
+                using var result = await client.PostAsJsonAsync("/api/active/apply", new { theme = "SimpleBlue" });
+                backups.Add((await result.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("backup").GetString()!);
+            }
+            Assert.Equal(contents, backups.Select(File.ReadAllText));
+        }
+
+        [Fact]
         public async Task RestartRunsTheConfiguredCommand()
         {
             using var client = Server(daemon: "Command", restartCommand: "echo restarted-by-test");

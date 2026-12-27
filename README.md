@@ -224,7 +224,38 @@ dpf_ax_open: found AX206 usb0 at usb:1-5
 dpf_ax_open: found AX206 usb1 at usb:1-6
 ```
 
-If nothing is connected to that port, lcd4linux stops with an error rather than use another display. If you move a display to another socket, update its `Port`. Each lcd4linux process drives one display, so two displays need two processes, each with its own config.
+If nothing is connected to that port, lcd4linux stops with an error rather than use another display. If you move a display to another socket, update its `Port`.
+
+### More than one display
+
+Each lcd4linux process drives one display, so every extra display gets its own config and service. The first display is called `main` and keeps using `/etc/lcd4linux/lcd4linux.conf` and `lcd4linux-ax206.service`. This needs the `lcd4linux-ax206-themes` package on a Linux system with systemd.
+
+```bash
+# Tie the display you already have to its USB port, so the two can't swap
+sudo lcd4linux-theme port usb:1-5
+
+# Add the second one, with a name, its port and a theme
+sudo lcd4linux-theme add front usb:1-6 SimpleBlue
+
+# List the displays and what is connected
+lcd4linux-theme displays
+
+# Work on one display
+sudo lcd4linux-theme apply --display front NAS
+sudo lcd4linux-theme port --display front usb:1-7
+sudo systemctl restart lcd4linux-ax206@front
+
+# Remove it, keeping a backup of its config
+sudo lcd4linux-theme remove front
+```
+
+If you don't know which port is which, unplug one display and run `lcd4linux-theme displays`: it shows the port of the one still connected.
+
+The `front` display uses `/etc/lcd4linux/displays/front/lcd4linux.conf` and `lcd4linux-ax206@front.service`. Its service sets `LCD4LINUX_DISPLAY=front`, which a theme can use to keep a temp file per display.
+
+The web UI and the OpenMediaVault plugin manage the first display only.
+
+On FreeBSD, `Port 'usb:...'` works too, but the package has a service for one display.
 
 ## TrueType Widget
 
@@ -343,6 +374,12 @@ sudo lcd4linux-theme apply SimpleBlue
 # Check what's currently active
 lcd4linux-theme current
 ```
+
+Applying a theme, here or in the web UI, keeps the settings that belong to your display:
+
+- its `Port`
+- its `Orientation`, when the theme has the same shape (portrait or landscape). A theme with the other shape brings its own.
+- the port of its VNC mirror
 
 ### Using themes from source
 

@@ -424,6 +424,7 @@ static int drv_vnc_start(const char *section)
     server->frameBuffer = (char *) malloc(xres * yres * BPP);
     server->alwaysShared = (1 == 1);
     server->port = port;
+    server->ipv6port = port;
     server->ptrAddEvent = hook_mouseaction;
     server->newClientHook = hook_newclient;
 

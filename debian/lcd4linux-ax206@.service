@@ -1,0 +1,16 @@
+[Unit]
+Description=LCD4Linux display daemon for the AX206 USB display %i
+After=network.target
+
+[Service]
+Type=simple
+# Themes that keep a temp file use this to have one per display.
+Environment=LCD4LINUX_DISPLAY=%i
+WorkingDirectory=/usr/share/lcd4linux
+ExecStartPre=/bin/sh -c 'test -f /etc/lcd4linux/displays/%i/lcd4linux.conf || { echo "No config found. Run: sudo lcd4linux-theme add %i <port>"; exit 1; }'
+ExecStart=/usr/bin/lcd4linux -F -f /etc/lcd4linux/displays/%i/lcd4linux.conf
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

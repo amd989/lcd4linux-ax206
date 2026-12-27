@@ -2,15 +2,17 @@
 # lcd4linux-theme — theme manager for lcd4linux-ax206
 set -e
 
-VERSION="1.0.0"
+VERSION="1.1.0"
 
 # OS-specific configuration
 if [ "$(uname)" = "FreeBSD" ]; then
     DATA_DIR=/usr/local/share/lcd4linux
     CONFIG_DIR=/usr/local/etc/lcd4linux
     SERVICE_NAME=lcd4linux
+    MORE_DISPLAYS=no
+    is_running() { service "$SERVICE_NAME" status >/dev/null 2>&1; }
     restart_service() {
-        if service "$SERVICE_NAME" status >/dev/null 2>&1; then
+        if is_running; then
             service "$SERVICE_NAME" restart
             echo "Service restarted."
         else
@@ -21,8 +23,10 @@ else
     DATA_DIR=/usr/share/lcd4linux
     CONFIG_DIR=/etc/lcd4linux
     SERVICE_NAME=lcd4linux-ax206
+    MORE_DISPLAYS=yes
+    is_running() { systemctl is-active --quiet "$SERVICE_NAME" 2>/dev/null; }
     restart_service() {
-        if systemctl is-active --quiet "$SERVICE_NAME" 2>/dev/null; then
+        if is_running; then
             systemctl restart "$SERVICE_NAME"
             echo "Service restarted."
         else
@@ -32,8 +36,282 @@ else
 fi
 
 THEMES_DIR="$DATA_DIR/themes"
-CONFIG_FILE="$CONFIG_DIR/lcd4linux.conf"
-MARKER_FILE="$CONFIG_DIR/.current-theme"
+DISPLAYS_DIR="$CONFIG_DIR/displays"
+USB_DEVICES=/sys/bus/usb/devices
+MAIN=main
+MAIN_SERVICE=$SERVICE_NAME
+
+# Points the commands at one display. The first display, "main", uses the
+# config and service that were there before more displays were supported.
+use_display() {
+    DISPLAY_NAME=$1
+    if [ "$1" = "$MAIN" ]; then
+        DISPLAY_DIR=$CONFIG_DIR
+        SERVICE_NAME=$MAIN_SERVICE
+        FOR_DISPLAY=
+    else
+        DISPLAY_DIR=$DISPLAYS_DIR/$1
+        SERVICE_NAME=$MAIN_SERVICE@$1
+        FOR_DISPLAY=" --display $1"
+    fi
+    CONFIG_FILE=$DISPLAY_DIR/lcd4linux.conf
+    MARKER_FILE=$DISPLAY_DIR/.current-theme
+}
+
+fail() {
+    echo "Error: $1" >&2
+    shift
+    for line do echo "$line" >&2; done
+    exit 1
+}
+
+# A display is known by its folder and its service, so its name is kept simple.
+is_display_name() {
+    case "$1" in
+        ""|"$MAIN"|[!A-Za-z0-9]*|*[!A-Za-z0-9_-]*) return 1 ;;
+    esac
+    [ ${#1} -le 32 ]
+}
+
+# The added displays, one per line.
+added_displays() {
+    for config in "$DISPLAYS_DIR"/*/lcd4linux.conf; do
+        [ -f "$config" ] || continue
+        name=$(basename "$(dirname "$config")")
+        ! is_display_name "$name" || echo "$name"
+    done
+}
+
+config_of() {
+    if [ "$1" = "$MAIN" ]; then echo "$CONFIG_DIR/lcd4linux.conf"; else echo "$DISPLAYS_DIR/$1/lcd4linux.conf"; fi
+}
+
+# Reads or changes the settings that belong to a display rather than to its
+# theme. ThemeEditor.Core/Models/DisplaySettings.cs follows the same rules, and
+# the cases in tests/display-settings check both.
+#
+#   display_settings read <config>
+#       Prints "<port> <orientation> <VNC port> <dpf|other>". A "-" is a setting
+#       that is missing or is an expression.
+#   display_settings write <config> <port> <orientation> <VNC port> <taken VNC ports>
+#       Prints the config with those settings; "-" leaves the config's own.
+display_settings() {
+    # awk always ends its output with a newline, which the file may not do.
+    final_newline=yes
+    [ -z "$(tail -c 1 "$2")" ] || final_newline=no
+
+    LC_ALL=C awk -v mode="$1" -v port="${3:--}" -v orientation="${4:--}" -v vnc="${5:--}" -v taken="${6:-}" \
+        -v final_newline=$final_newline '
+        function unquote(v,  n, q) {
+            n = length(v); q = substr(v, 1, 1)
+            return n >= 2 && (q == "\047" || q == "\"") && substr(v, n) == q ? substr(v, 2, n - 2) : v
+        }
+
+        # Position of a "#" outside quotes, as strip() in cfg.c finds it.
+        function comment_start(s,  i, n, c, end) {
+            if (!index(s, "#")) return 0
+            n = length(s)
+            for (i = 1; i <= n; i++) {
+                c = substr(s, i, 1)
+                if (c == "\047" || c == "\"") {
+                    end = index(substr(s, i + 1), c)
+                    if (!end) return 0
+                    i += end
+                } else if (c == "#" && (i == 1 || substr(s, i - 1, 1) != "\\")) return i
+            }
+            return 0
+        }
+
+        # Splits a line into indent, key, gap, val and trail.
+        function parse(s,  at, code, body) {
+            at = comment_start(s)
+            code = at ? substr(s, 1, at - 1) : s
+            match(code, /^[ \t]*/); indent = substr(code, 1, RLENGTH); code = substr(code, RLENGTH + 1)
+            body = code; sub(/[ \t\r\f\v]+$/, "", body)
+            trail = substr(code, length(body) + 1)
+            if (at) trail = trail substr(s, at)
+            key = gap = val = ""
+            if (body == "") return "blank"
+            match(body, /^[^ \t]+/); key = substr(body, 1, RLENGTH); val = substr(body, RLENGTH + 1)
+            match(val, /^[ \t]*/); gap = substr(val, 1, RLENGTH); val = substr(val, RLENGTH + 1)
+            if (key == "}") return val == "" ? "close" : "invalid"
+            if (val ~ /[{]$/) { sub(/[ \t]*[{]$/, "", val); return "open" }
+            return "entry"
+        }
+
+        # The last display with that name wins, like the last of any other key.
+        function find_display(selector,  i) {
+            for (i = displays; i > 0; i--) if (name[i] == tolower(unquote(selector))) return i
+            return 0
+        }
+
+        function number(d, field, missing,  v) {
+            if (!((d, field) in at_line)) return missing
+            v = unquote(value[d, field])
+            return v ~ /^[0-9]+$/ && v + 0 <= 2147483647 ? v + 0 : "-"
+        }
+        function driver_is(d, wanted) { return d && tolower(unquote(value[d, "driver"])) == wanted }
+        function read_port(d,  v) {
+            v = value[d, "port"]
+            return unquote(v) != v && unquote(v) ~ "^[A-Za-z0-9:._/-]+$" ? unquote(v) : "-"
+        }
+        function read_orientation(d,  v) { v = number(d, "orientation", 0); return v != "-" && v <= 3 ? v : "-" }
+
+        # Changes an entry in place, or adds it in line with the last one.
+        function set(d, entry, v,  i, column, pad, cr) {
+            if ((d, tolower(entry)) in at_line) {
+                i = at_line[d, tolower(entry)]
+                parse(line[i])
+                if (gap == "") gap = " "
+                line[i] = indent key gap v trail
+                return
+            }
+            parse(line[last[d]])
+            column = length(key) + length(gap)
+            pad = " "
+            if (length(gap) > 1) while (length(entry pad) < column) pad = pad " "
+            cr = line[last[d]] ~ /\r$/ ? "\r" : ""
+            added[d] = added[d] indent entry pad v cr "\n"
+        }
+
+        {
+            line[NR] = $0
+            kind = parse($0)
+            if (kind == "open") {
+                if (depth++ == 0) {
+                    current = tolower(key) == "display" ? ++displays : 0
+                    if (current) name[current] = tolower(unquote(val))
+                }
+            } else if (kind == "close") {
+                if (depth > 0 && --depth == 0 && current) { closed_at[NR] = current; current = 0 }
+            } else if (kind == "entry") {
+                if (depth == 0) selected[tolower(key)] = val
+                else if (depth == 1 && current) {
+                    at_line[current, tolower(key)] = last[current] = NR
+                    value[current, tolower(key)] = val
+                }
+            }
+        }
+
+        END {
+            d = ("display" in selected) ? find_display(selected["display"]) : 0
+            if (!d && displays) d = 1
+            m = ("mirror" in selected) ? find_display(selected["mirror"]) : 0
+            dpf = driver_is(d, "dpf")
+            if (!driver_is(m, "vnc")) m = 0
+
+            if (mode == "read") {
+                print (dpf ? read_port(d) : "-"), (dpf ? read_orientation(d) : "-"), (m ? number(m, "port", 5900) : "-"), (dpf ? "dpf" : "other")
+                exit
+            }
+
+            if (dpf) {
+                if (port != "-" && port != read_port(d)) set(d, "Port", "\047" port "\047")
+                # A theme is drawn for one shape: 0 and 2 are landscape, 1 and 3 portrait.
+                drawn = read_orientation(d)
+                if (orientation != "-" && drawn != "-" && orientation != drawn && orientation % 2 == drawn % 2)
+                    set(d, "Orientation", orientation)
+            }
+            if (m && (theme_port = number(m, "port", 5900)) != "-") {
+                n = split(taken, list, " ")
+                for (i = 1; i <= n; i++) in_use[list[i] + 0]
+                p = vnc == "-" ? theme_port : vnc
+                while ((p in in_use) && p < 65535) p++
+                if (p != theme_port) set(m, "Port", value[m, "port"] ~ /^\047/ ? "\047" p "\047" : p)
+            }
+
+            for (i = 1; i <= NR; i++) {
+                if (i in closed_at) printf "%s", added[closed_at[i]]
+                printf "%s%s", line[i], ((i < NR || final_newline == "yes") ? "\n" : "")
+            }
+        }' "$2"
+}
+
+# Sets port, orientation, vnc and driver from a config.
+read_settings() {
+    port=- orientation=- vnc=- driver=none
+    [ -f "$1" ] || return 0
+    read -r port orientation vnc driver <<EOF
+$(display_settings read "$1")
+EOF
+}
+
+# A physical port as the driver reads it: usb:<bus>-<port>[.<port>...], at most
+# seven ports deep. This is the name in /sys/bus/usb/devices.
+is_physical_port() {
+    awk 'BEGIN {
+        path = ARGV[1]
+        if (path !~ /^usb:[1-9][0-9]*-[1-9][0-9]*(\.[1-9][0-9]*)*$/) exit 1
+        n = split(substr(path, 5), number, /[-.]/)
+        if (n > 8) exit 1
+        for (i = 1; i <= n; i++) if (length(number[i]) > 3 || number[i] > 255) exit 1
+    }' "$1"
+}
+
+connected_ports() {
+    for device in "$USB_DEVICES"/*; do
+        [ "$(cat "$device/idVendor" 2>/dev/null):$(cat "$device/idProduct" 2>/dev/null)" = 1908:0102 ] || continue
+        echo "usb:$(basename "$device")"
+    done
+}
+
+print_connected() {
+    connected=$(connected_ports)
+    if [ -n "$connected" ]; then
+        echo "Connected AX206 displays:"
+        echo "$connected" | sed 's/^/  /'
+    else
+        echo "No connected AX206 display was found."
+    fi
+}
+
+# Stops when a port can't be used by the selected display.
+check_port() {
+    others=$( { echo "$MAIN"; added_displays; } | grep -vx "$DISPLAY_NAME" || true)
+    if ! is_physical_port "$1"; then
+        case "$1" in
+            usb[0-9]|dpf[0-9])
+                [ "$DISPLAY_NAME" != "$MAIN" ] || [ -n "$others" ] || return 0
+                fail "'$1' is not a USB port but a position in a list that can change. With more than one display, each needs its physical USB port, such as usb:1-5." \
+                    "$(print_connected)" ;;
+        esac
+        fail "'$1' is not a USB port. Use a name such as usb:1-5." "$(print_connected)"
+    fi
+    for other in $others; do
+        read_settings "$(config_of "$other")"
+        [ "$port" != "$1" ] || fail "$1 is already used by the $other display."
+    done
+}
+
+backup_config() {
+    name="$CONFIG_FILE.bak.$(date +%Y%m%d-%H%M%S)"
+    backup=$name
+    i=0
+    while [ -e "$backup" ]; do i=$((i + 1)); backup="$name-$i"; done
+    cp -p "$CONFIG_FILE" "$backup"
+    echo "Backed up current config to $backup"
+}
+
+# Writes a config with the given display settings and puts it in place in one
+# step, after backing up one that differs. Only root can read it, as a config
+# can hold passwords.
+install_config() { # <source> <port> <orientation> <VNC port> <taken VNC ports>
+    mkdir -p "$DISPLAY_DIR"
+    new_config=$(mktemp "$DISPLAY_DIR/.lcd4linux.conf.XXXXXX")
+    trap 'rm -f "$new_config"' EXIT
+    display_settings write "$@" > "$new_config"
+    if [ "$DISPLAY_NAME" != "$MAIN" ]; then
+        read_settings "$new_config"
+        [ "$driver" != dpf ] || is_physical_port "$port" ||
+            fail "The $DISPLAY_NAME display has no USB port, so it could take over another display." \
+                "Set it first: sudo lcd4linux-theme port$FOR_DISPLAY usb:<port>" "$(print_connected)"
+    fi
+    if [ -f "$CONFIG_FILE" ] && ! cmp -s "$new_config" "$CONFIG_FILE"; then
+        backup_config
+    fi
+    mv -f "$new_config" "$CONFIG_FILE"
+    trap - EXIT
+}
 
 get_description() {
     case "$1" in
@@ -88,10 +366,14 @@ find_theme_conf() {
 
 require_root() {
     if [ "$(id -u)" -ne 0 ]; then
-        echo "Error: 'lcd4linux-theme apply' requires root privileges." >&2
-        echo "Try: sudo lcd4linux-theme apply $1" >&2
+        echo "Error: 'lcd4linux-theme $1' requires root privileges." >&2
+        echo "Try: sudo lcd4linux-theme $*" >&2
         exit 1
     fi
+}
+
+require_more_displays() {
+    [ "$MORE_DISPLAYS" = yes ] || fail "Only one display is supported by the service on this system."
 }
 
 cmd_list() {
@@ -140,37 +422,124 @@ cmd_apply() {
         exit 1
     fi
 
-    require_root "$theme_name"
+    # shellcheck disable=SC2086 # the option and its value are two words
+    require_root apply $FOR_DISPLAY "$theme_name"
+    find_theme "$theme_name"
 
+    read_settings "$CONFIG_FILE"
+    apply_theme "$port" "$orientation" "$vnc"
+    restart_service
+}
+
+# Sets theme_name and conf, or stops.
+find_theme() {
+    theme_name=$1
     if [ ! -d "$THEMES_DIR/$theme_name" ]; then
-        echo "Error: Theme '$theme_name' not found." >&2
-        echo "Run 'lcd4linux-theme list' to see available themes." >&2
-        exit 1
+        fail "Theme '$theme_name' not found." "Run 'lcd4linux-theme list' to see available themes."
     fi
-
     conf=$(find_theme_conf "$theme_name")
-    if [ -z "$conf" ]; then
-        echo "Error: No config file found in theme '$theme_name'." >&2
-        exit 1
-    fi
+    [ -n "$conf" ] || fail "No config file found in theme '$theme_name'."
+}
 
-    # Backup existing config if it differs
-    if [ -f "$CONFIG_FILE" ]; then
-        if ! cmp -s "$conf" "$CONFIG_FILE"; then
-            backup="$CONFIG_FILE.bak.$(date +%Y%m%d-%H%M%S)"
-            cp "$CONFIG_FILE" "$backup"
-            echo "Backed up current config to $backup"
-        fi
-    fi
-
-    # Install new config. lcd4linux refuses to start when its config is
-    # readable by group or others, so it must be 0600 and owned by root.
-    mkdir -p "$CONFIG_DIR"
-    install -m 0600 -o root -g "$(id -gn root)" "$conf" "$CONFIG_FILE"
+apply_theme() { # <port> <orientation> <VNC port>
+    keep_port=$1 keep_orientation=$2 keep_vnc=$3
+    taken=
+    for other in "$MAIN" $(added_displays); do
+        [ "$other" != "$DISPLAY_NAME" ] || continue
+        read_settings "$(config_of "$other")"
+        [ "$vnc" = - ] || taken="$taken $vnc"
+    done
+    install_config "$conf" "$keep_port" "$keep_orientation" "$keep_vnc" "$taken"
     echo "$theme_name" > "$MARKER_FILE"
     echo "Applied theme: $theme_name"
+}
 
+cmd_port() {
+    [ -f "$CONFIG_FILE" ] || fail "No configuration file found at $CONFIG_FILE"
+    if [ $# -eq 0 ]; then
+        read_settings "$CONFIG_FILE"
+        if [ "$port" = - ]; then echo "No port set in $CONFIG_FILE"; else echo "$port"; fi
+        return
+    fi
+
+    # shellcheck disable=SC2086 # the option and its value are two words
+    require_root port $FOR_DISPLAY "$1"
+    check_port "$1"
+    read_settings "$CONFIG_FILE"
+    [ "$driver" = dpf ] || fail "$CONFIG_FILE is not for an AX206 display (Driver 'DPF')."
+
+    # A new port doesn't make it an edited theme.
+    edited=no
+    [ ! "$CONFIG_FILE" -nt "$MARKER_FILE" ] || edited=yes
+    install_config "$CONFIG_FILE" "$1" - - ""
+    [ $edited = yes ] || touch "$MARKER_FILE"
+    echo "The $DISPLAY_NAME display uses $1."
     restart_service
+}
+
+cmd_displays() {
+    printf '  %-14s %-12s %-22s %s\n' DISPLAY PORT THEME SERVICE
+    for display in "$MAIN" $(added_displays); do
+        use_display "$display"
+        [ -f "$CONFIG_FILE" ] || continue
+        read_settings "$CONFIG_FILE"
+        theme=-
+        [ ! -f "$MARKER_FILE" ] || theme=$(cat "$MARKER_FILE")
+        state=stopped
+        ! is_running || state=running
+        printf '  %-14s %-12s %-22s %s\n' "$display" "$port" "$theme" "$state"
+    done
+    echo ""
+    print_connected
+}
+
+cmd_add() {
+    if [ $# -lt 2 ] || [ $# -gt 3 ]; then
+        fail "Usage: lcd4linux-theme add <name> <port> [theme]" "$(print_connected)"
+    fi
+    require_more_displays
+    require_root add "$@"
+    is_display_name "$1" ||
+        fail "'$1' is not a valid name. Use up to 32 letters, digits, - and _, starting with a letter or digit."
+    use_display "$1"
+    [ ! -e "$CONFIG_FILE" ] || fail "There is already a display called '$1'."
+
+    # Until the main display is tied to its port, it could take the new one.
+    main_config=$(config_of "$MAIN")
+    [ -f "$main_config" ] || fail "Set up the main display first: sudo lcd4linux-theme apply <theme>"
+    read_settings "$main_config"
+    if [ "$driver" = dpf ] && ! is_physical_port "$port"; then
+        fail "The main display isn't tied to a USB port yet, so the two could swap." \
+            "Set the port it is on first: sudo lcd4linux-theme port usb:<port>" "$(print_connected)"
+    fi
+    check_port "$2"
+    find_theme "${3:-SimpleBlue}"
+
+    connected_ports | grep -qxF "$2" || echo "Note: no AX206 display is connected to $2 right now."
+    apply_theme "$2" - -
+    systemctl enable --now "$SERVICE_NAME"
+    echo "Added the $1 display on $2."
+}
+
+cmd_remove() {
+    [ $# -eq 1 ] || fail "Usage: lcd4linux-theme remove <name>"
+    require_more_displays
+    require_root remove "$1"
+    [ "$1" != "$MAIN" ] || fail "The main display can't be removed."
+    select_display "$1"
+    systemctl disable --now "$SERVICE_NAME"
+    backup_config
+    rm -f "$CONFIG_FILE" "$MARKER_FILE"
+    echo "Removed the $1 display."
+}
+
+select_display() {
+    if [ "$1" != "$MAIN" ]; then
+        require_more_displays
+        is_display_name "$1" && [ -f "$(config_of "$1")" ] ||
+            fail "There is no display called '$1'." "Run 'lcd4linux-theme displays' to see them."
+    fi
+    use_display "$1"
 }
 
 usage() {
@@ -181,14 +550,47 @@ Usage:
   lcd4linux-theme list              List available themes
   lcd4linux-theme apply <name>      Apply a theme (requires root)
   lcd4linux-theme current           Show the current theme
+  lcd4linux-theme port [port]       Show or set the USB port of the display
   lcd4linux-theme help              Show this help message
+
+More than one display:
+  lcd4linux-theme displays          List the displays
+  lcd4linux-theme add <name> <port> [theme]
+                                    Add a display on a USB port, such as usb:1-6
+  lcd4linux-theme remove <name>     Remove an added display, keeping a backup
+
+apply, current and port work on the first display, called main, unless
+--display <name> is given.
 EOF
 }
+
+# --display can be anywhere on the command line.
+wanted=$MAIN
+expect_name=no
+for arg do
+    shift
+    if [ $expect_name = yes ]; then
+        wanted=$arg
+        expect_name=no
+        continue
+    fi
+    case "$arg" in
+        --display)   expect_name=yes ;;
+        --display=*) wanted=${arg#--display=} ;;
+        *)           set -- "$@" "$arg" ;;
+    esac
+done
+[ $expect_name = no ] || fail "--display needs a name."
+select_display "$wanted"
 
 case "${1:-help}" in
     list)    cmd_list ;;
     apply)   shift; cmd_apply "$@" ;;
     current) cmd_current ;;
+    port)    shift; cmd_port "$@" ;;
+    displays) cmd_displays ;;
+    add)     shift; cmd_add "$@" ;;
+    remove)  shift; cmd_remove "$@" ;;
     help|--help|-h) usage ;;
     *)       echo "Unknown command: $1" >&2; usage; exit 1 ;;
 esac
