@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+
+#DEBHELPER#
+
+# debhelper restarts lcd4linux-ax206.service after an upgrade, but not the
+# services of added displays.
+if [ "$1" = configure ] && [ -n "$2" ] && [ -d /run/systemd/system ]; then
+    deb-systemd-invoke try-restart 'lcd4linux-ax206@*.service' || true
+fi

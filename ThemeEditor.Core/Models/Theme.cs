@@ -132,6 +132,15 @@ namespace ThemeEditor.Models
             new(ConfigDocument.Parse(text), FilePath, WorkspaceRoot, HasBom) { Encoding = Encoding };
 
         /// <summary>
+        /// The bytes <see cref="Save"/> writes. Throws EncoderFallbackException for a
+        /// character a Latin-1 file can't hold, rather than silently writing '?'.
+        /// </summary>
+        public byte[] ToBytes() =>
+            new UTF8Encoding(HasBom).GetPreamble()
+                .Concat(Encoding.GetBytes(Document.ToText()))
+                .ToArray();
+
+        /// <summary>
         /// Saves atomically. When <paramref name="filePath"/> is a symlink (such as
         /// /etc/lcd4linux.conf pointing into themes/) the link's target is written,
         /// and on Unix the file keeps its permission bits, since lcd4linux refuses a
@@ -139,12 +148,7 @@ namespace ThemeEditor.Models
         /// </summary>
         public void Save(string filePath)
         {
-            // Throws EncoderFallbackException for a character a Latin-1 file can't hold,
-            // rather than silently writing '?'.
-            var bytes = new UTF8Encoding(HasBom).GetPreamble()
-                .Concat(Encoding.GetBytes(Document.ToText()))
-                .ToArray();
-
+            var bytes = ToBytes();
             var target = ResolveFinalTarget(filePath);
 
             // Write to a temp file next to the target so the final move is an
@@ -228,6 +232,9 @@ namespace ThemeEditor.Models
 
         public ConfigSection? Layout => SelectSection("Layout");
 
+        /// <summary>The second display that shows a copy of the first, named by the top level <c>Mirror</c> key.</summary>
+        public ConfigSection? Mirror => FindSection("Display", Document.Root.Find("Mirror"));
+
         public IEnumerable<ConfigSection> Widgets => Document.Root.SectionsOfType("Widget");
 
         public ConfigSection? FindWidget(string name) =>
@@ -239,15 +246,15 @@ namespace ThemeEditor.Models
         /// </summary>
         private ConfigSection? SelectSection(string type)
         {
-            var candidates = Document.Root.SectionsOfType(type).ToList();
-            var selector = Document.Root.Find(type);
-            if (selector != null)
-            {
-                var wanted = ConfigDocument.Unquote(selector.Value.Trim());
-                var match = candidates.LastOrDefault(s => string.Equals(s.Name, wanted, StringComparison.OrdinalIgnoreCase));
-                if (match != null) return match;
-            }
-            return candidates.FirstOrDefault();
+            return FindSection(type, Document.Root.Find(type)) ?? Document.Root.SectionsOfType(type).FirstOrDefault();
+        }
+
+        private ConfigSection? FindSection(string type, ConfigEntry? selector)
+        {
+            if (selector == null) return null;
+            var wanted = ConfigDocument.Unquote(selector.Value.Trim());
+            return Document.Root.SectionsOfType(type)
+                .LastOrDefault(s => string.Equals(s.Name, wanted, StringComparison.OrdinalIgnoreCase));
         }
 
         // ------------------------------------------------------------------

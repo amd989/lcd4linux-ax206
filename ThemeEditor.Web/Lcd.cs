@@ -56,7 +56,8 @@ public sealed class ActiveConfig(EditorOptions options, TimeProvider clock)
         File.Exists(options.ConfigFile) ? Theme.Load(options.ConfigFile, options.DataDir) : null;
 
     /// <summary>
-    /// Installs a theme as the live config: backs up a config that differs,
+    /// Installs a theme as the live config, keeping the settings that belong to
+    /// the display (see <see cref="DisplaySettings"/>): backs up a config that differs,
     /// writes it readable by its owner only (lcd4linux refuses anything wider)
     /// and records the theme name.
     /// </summary>
@@ -65,7 +66,9 @@ public sealed class ActiveConfig(EditorOptions options, TimeProvider clock)
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            var bytes = await File.ReadAllBytesAsync(theme.FullPath, cancellationToken);
+            var incoming = Theme.Load(theme.FullPath, options.DataDir);
+            if (Load() is { } current) DisplaySettings.Read(current).ApplyTo(incoming, Array.Empty<int>());
+            var bytes = incoming.ToBytes();
             string? backup = await BackupIfDifferentAsync(bytes, cancellationToken);
 
             Directory.CreateDirectory(Path.GetDirectoryName(options.ConfigFile)!);
@@ -125,8 +128,10 @@ public sealed class ActiveConfig(EditorOptions options, TimeProvider clock)
         var current = await File.ReadAllBytesAsync(options.ConfigFile, cancellationToken);
         if (current.AsSpan().SequenceEqual(incoming)) return null;
 
-        var backup = $"{options.ConfigFile}.bak.{clock.GetLocalNow():yyyyMMdd-HHmmss}";
-        File.Copy(options.ConfigFile, backup, overwrite: true);
+        var name = $"{options.ConfigFile}.bak.{clock.GetLocalNow():yyyyMMdd-HHmmss}";
+        var backup = name;
+        for (int i = 1; File.Exists(backup); i++) backup = $"{name}-{i}";
+        File.Copy(options.ConfigFile, backup);
         MakeOwnerOnly(backup);
         return backup;
     }
