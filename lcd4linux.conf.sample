@@ -11,7 +11,7 @@ Variables {
 
 Display dpf {
     Driver     'DPF'
-    Port       'usb0'
+    Port       'usb0'      # or 'usb:1-5' for a physical USB port, needed with two displays
     Font       '6x8'
     Foreground 'ffffff'
     Background '000000'

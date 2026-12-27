@@ -97,6 +97,9 @@ jobs:
             exit 1
           fi
 
+      - name: Test choosing a display by its Port setting
+        run: sh tests/dpf-ports.sh ./lcd4linux
+
   build-deb:
     runs-on: ubuntu-latest
     timeout-minutes: 60

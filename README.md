@@ -205,6 +205,27 @@ A `brightness` setting (0–100) has been added alongside `backlight` for smooth
 
 See [AX206 Fork Features](https://github.com/amd989/lcd4linux-ax206/wiki/ax206_features) on the wiki for details.
 
+### Choosing a display with `Port`
+
+With one display connected, `Port 'usb0'` is all you need. `usb0` to `usb9` count the AX206 displays in the order the system lists them, and that order can change after a reboot or replug. With two or more displays, name the physical USB port instead:
+
+```
+Display dpf {
+    Driver 'DPF'
+    Port   'usb:1-5'
+    ...
+}
+```
+
+The value is `usb:` plus the name Linux gives the port in `/sys/bus/usb/devices`: the bus, a dash and the port, such as `usb:1-5`, or `usb:1-5.2` for port 2 of a hub on port 5. lcd4linux prints the port of every display it finds when it starts:
+
+```
+dpf_ax_open: found AX206 usb0 at usb:1-5
+dpf_ax_open: found AX206 usb1 at usb:1-6
+```
+
+If nothing is connected to that port, lcd4linux stops with an error rather than use another display. If you move a display to another socket, update its `Port`. Each lcd4linux process drives one display, so two displays need two processes, each with its own config.
+
 ## TrueType Widget
 
 Renders text using TrueType fonts via libgd. Supports variable font size, alignment, background color, and a debug border mode.
