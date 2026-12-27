@@ -9,7 +9,7 @@ case "$1" in
     purge)
         dpkg-trigger update-workbench
         omv_config_delete "/config/services/lcd4linux"
-        rm -f /etc/lcd4linux/.omv-theme
+        rm -f /etc/lcd4linux/.omv-theme /etc/lcd4linux/displays/*/.omv-theme
     ;;
 
     remove)

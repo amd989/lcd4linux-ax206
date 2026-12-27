@@ -18,11 +18,11 @@ install -D -m 0644 "$here/../web/copyright" "$root/usr/share/doc/openmediavault-
 # Set modes explicitly rather than trusting the checkout's.
 find "$root" -type d -exec chmod 0755 {} +
 find "$root" -type f -exec chmod 0644 {} +
-chmod 0755 "$root/usr/share/openmediavault/confdb/create.d/conf.service.lcd4linux.sh"
+chmod 0755 "$root"/usr/share/openmediavault/confdb/*.d/*.sh
 
 mkdir -p "$root/DEBIAN"
 installed_size=$(du -sk --exclude=DEBIAN "$root" | cut -f1)
-sed -e "s/@VERSION@/$version/" -e "s/@INSTALLED_SIZE@/$installed_size/" \
+sed -e "s/@VERSION@/$version/g" -e "s/@INSTALLED_SIZE@/$installed_size/" \
     "$here/DEBIAN/control" > "$root/DEBIAN/control"
 install -m 0755 "$here/DEBIAN/postinst" "$root/DEBIAN/postinst"
 install -m 0755 "$here/DEBIAN/postrm" "$root/DEBIAN/postrm"

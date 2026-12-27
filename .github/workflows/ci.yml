@@ -290,7 +290,7 @@ jobs:
           EOF
           for script in pkg/omv/DEBIAN/postinst pkg/omv/DEBIAN/postrm \
                         pkg/web/postinst pkg/web/prerm pkg/web/postrm \
-                        pkg/omv/root/usr/share/openmediavault/confdb/create.d/*.sh; do
+                        pkg/omv/root/usr/share/openmediavault/confdb/*.d/*.sh; do
             sh -n "$script"
           done
 
