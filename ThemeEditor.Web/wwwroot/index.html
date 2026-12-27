@@ -10,6 +10,7 @@
 <body>
   <header>
     <h1>LCD4Linux</h1>
+    <label id="displayPicker" class="picker" hidden>Display <select id="display"></select></label>
     <span id="daemon" class="pill">Checking</span>
     <span class="spacer"></span>
     <span id="version" class="muted"></span>
@@ -41,6 +42,8 @@
         <button id="restart" type="button" data-edit>Restart lcd4linux</button>
         <button id="editConfig" type="button" data-edit>Edit text</button>
         <button id="showLog" type="button" data-edit>Log</button>
+        <button id="addDisplay" type="button" data-edit hidden>Add display</button>
+        <button id="removeDisplay" type="button" data-edit hidden>Remove display</button>
       </div>
 
       <div id="editor" class="panel" hidden>
@@ -78,6 +81,23 @@
       <div class="actions">
         <button type="submit" class="primary">Sign in</button>
         <button id="cancelSignIn" type="button">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="addDialog">
+    <form id="addForm" method="dialog">
+      <h2>Add a display</h2>
+      <label>Name <input id="newName" required maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9_\-]*" title="Letters, digits, - and _" autocomplete="off"></label>
+      <label>USB port <input id="newPort" required list="usbPorts" placeholder="usb:1-6" autocomplete="off"></label>
+      <label id="mainPortRow">USB port of the first display <input id="mainPort" list="usbPorts" placeholder="usb:1-5" autocomplete="off"></label>
+      <datalist id="usbPorts"></datalist>
+      <p id="connectedPorts" class="muted"></p>
+      <label>Theme <select id="newTheme"></select></label>
+      <p id="addError" class="error" hidden></p>
+      <div class="actions">
+        <button type="submit" class="primary">Add display</button>
+        <button id="cancelAdd" type="button">Cancel</button>
       </div>
     </form>
   </dialog>

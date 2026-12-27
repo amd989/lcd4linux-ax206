@@ -8,6 +8,7 @@ var options = builder.Configuration.GetSection(EditorOptions.Section).Get<Editor
 builder.Services.AddSingleton(options);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<ThemeCatalog>();
+builder.Services.AddSingleton<DisplayCatalog>();
 builder.Services.AddSingleton<ActiveConfig>();
 switch (options.Daemon)
 {
@@ -42,22 +43,39 @@ app.Use(async (context, next) =>
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
+// Every /api route can take ?display=name for an added display; without it, it is about the first one.
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/api") &&
+        context.RequestServices.GetRequiredService<DisplayCatalog>().For(context) == null)
+    {
+        await Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such display",
+            detail: "There is no display with that name.").ExecuteAsync(context);
+        return;
+    }
+    await next();
+});
+
 var version = typeof(EditorOptions).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
 var api = app.MapGroup("/api");
 
 // Read-only: browsing and previewing the installed themes.
 
-api.MapGet("/status", (ActiveConfig active, IDaemonControl daemon) => new
+api.MapGet("/status", (Selected selected, DisplayCatalog displays, ActiveConfig active, IDaemonControl daemon) => new
 {
     version,
     editing = options.EditingEnabled,
-    active = active.Status(),
-    daemon = daemon.State,
+    display = selected.Display.Name,
+    active = active.Status(selected.Display),
+    daemon = daemon.State(selected.Display),
+    displays = displays.List().Select(d => new { d.Name, Port = active.Port(d) }),
+    connected = displays.ConnectedPorts(),
+    canAdd = daemon.HowToChangeDisplays == null,
 });
 
-api.MapGet("/themes", (ThemeCatalog catalog, ActiveConfig active) =>
+api.MapGet("/themes", (Selected selected, ThemeCatalog catalog, ActiveConfig active) =>
 {
-    var current = active.Status().Theme;
+    var current = active.Status(selected.Display).Theme;
     return catalog.List().Select(t => new { t.Name, t.File, Active = t.Name == current });
 });
 
@@ -77,9 +95,9 @@ api.MapGet("/themes/{name}/source", Results<ContentHttpResult, NotFound> (string
         : TypedResults.Text(catalog.Load(theme).Document.ToText(), "text/plain; charset=utf-8");
 });
 
-api.MapGet("/active/preview.png", Results<FileContentHttpResult, NotFound> (double? level, ActiveConfig active, HttpContext context) =>
+api.MapGet("/active/preview.png", Results<FileContentHttpResult, NotFound> (double? level, Selected selected, ActiveConfig active, HttpContext context) =>
 {
-    var theme = active.Load();
+    var theme = active.Load(selected.Display);
     if (theme == null) return TypedResults.NotFound();
     context.Response.Headers.CacheControl = "no-store";
     return TypedResults.File(Preview.RenderPng(theme, level ?? Preview.DefaultLevel, DateTime.Now), "image/png");
@@ -95,36 +113,77 @@ var edit = api.MapGroup("")
 
 edit.MapPost("/auth", () => TypedResults.NoContent());
 
-edit.MapPost("/active/apply", async Task<Results<Ok<ApplyResult>, NotFound<string>>> (
-    ApplyRequest request, ThemeCatalog catalog, ActiveConfig active, IDaemonControl daemon, CancellationToken ct) =>
+edit.MapPost("/active/apply", async Task<Results<Ok<ApplyResult>, NotFound<string>, ProblemHttpResult>> (
+    ApplyRequest request, Selected selected, ThemeCatalog catalog, ActiveConfig active, IDaemonControl daemon, CancellationToken ct) =>
 {
     var theme = catalog.Find(request.Theme);
     if (theme == null) return TypedResults.NotFound($"No theme named '{request.Theme}'.");
 
-    var backup = await active.ApplyAsync(theme, ct);
-    var restart = await daemon.RestartAsync(ct);
-    return TypedResults.Ok(new ApplyResult(theme.Name, backup, restart));
+    try
+    {
+        var backup = await active.ApplyAsync(selected.Display, theme, ct);
+        var restart = await daemon.RestartAsync(selected.Display, ct);
+        return TypedResults.Ok(new ApplyResult(theme.Name, backup, restart));
+    }
+    catch (DisplayException ex)
+    {
+        return TypedResults.Problem(statusCode: 400, title: "Can't apply the theme", detail: ex.Message);
+    }
 });
 
-edit.MapGet("/active/source", Results<ContentHttpResult, NotFound> (ActiveConfig active) =>
+edit.MapPost("/displays", async Task<Results<Ok<RestartResult>, NotFound<string>, ProblemHttpResult>> (
+    AddDisplayRequest request, DisplayCatalog displays, ThemeCatalog catalog, ActiveConfig active, IDaemonControl daemon, CancellationToken ct) =>
 {
-    var text = active.ReadSource();
+    const string title = "Can't add the display";
+    if (daemon.HowToChangeDisplays is { } instead) return TypedResults.Problem(statusCode: 400, title: title, detail: instead);
+    var theme = catalog.Find(request.Theme);
+    if (theme == null) return TypedResults.NotFound($"No theme named '{request.Theme}'.");
+
+    try
+    {
+        bool mainChanged = await active.AddAsync(request.Name, request.Port, theme, request.MainPort, ct);
+        // The first display lets go of the new one before that one starts.
+        if (mainChanged) await daemon.RestartAsync(displays.Main, ct);
+        return TypedResults.Ok(await daemon.RestartAsync(displays.Find(request.Name)!, ct));
+    }
+    catch (DisplayException ex)
+    {
+        return TypedResults.Problem(statusCode: 400, title: title, detail: ex.Message);
+    }
+});
+
+edit.MapDelete("/displays/{name}", async Task<Results<Ok<RemoveDisplayResult>, NotFound, ProblemHttpResult>> (
+    string name, DisplayCatalog displays, ActiveConfig active, IDaemonControl daemon, CancellationToken ct) =>
+{
+    const string title = "Can't remove the display";
+    var display = displays.Find(name);
+    if (display == null) return TypedResults.NotFound();
+    if (display.IsMain) return TypedResults.Problem(statusCode: 400, title: title, detail: "The first display can't be removed.");
+    if (daemon.HowToChangeDisplays is { } instead) return TypedResults.Problem(statusCode: 400, title: title, detail: instead);
+
+    await daemon.StopAsync(display, ct);
+    return TypedResults.Ok(new RemoveDisplayResult(await active.RemoveAsync(display, ct)));
+});
+
+edit.MapGet("/active/source", Results<ContentHttpResult, NotFound> (Selected selected, ActiveConfig active) =>
+{
+    var text = active.ReadSource(selected.Display);
     return text == null ? TypedResults.NotFound() : TypedResults.Text(text, "text/plain; charset=utf-8");
 });
 
 edit.MapPut("/active/source", async Task<Results<Ok<SaveResult>, ProblemHttpResult>> (
-    SaveRequest request, ActiveConfig active, IDaemonControl daemon, CancellationToken ct) =>
+    SaveRequest request, Selected selected, ActiveConfig active, IDaemonControl daemon, CancellationToken ct) =>
 {
     try
     {
-        await active.SaveSourceAsync(request.Text, ct);
+        await active.SaveSourceAsync(selected.Display, request.Text, ct);
     }
     catch (System.Text.EncoderFallbackException ex)
     {
         return TypedResults.Problem(statusCode: 400, title: "The config can't hold that text",
             detail: $"The config is saved as Latin-1, which has no character for '{ex.CharUnknown}'.");
     }
-    var restart = request.Restart ? await daemon.RestartAsync(ct) : null;
+    var restart = request.Restart ? await daemon.RestartAsync(selected.Display, ct) : null;
     return TypedResults.Ok(new SaveResult(restart));
 });
 
@@ -144,11 +203,23 @@ edit.MapPost("/editor/edit", Results<Ok<EditResponse>, ProblemHttpResult> (EditR
 
 edit.MapGet("/editor/files", () => EditorApi.Files(options.DataDir));
 
-edit.MapPost("/daemon/restart", (IDaemonControl daemon, CancellationToken ct) => daemon.RestartAsync(ct));
+edit.MapPost("/daemon/restart", (Selected selected, IDaemonControl daemon, CancellationToken ct) => daemon.RestartAsync(selected.Display, ct));
 
-edit.MapGet("/daemon/log", (IDaemonControl daemon) => daemon.RecentOutput);
+edit.MapGet("/daemon/log", (Selected selected, IDaemonControl daemon) => daemon.RecentOutput(selected.Display));
 
 app.Run();
+
+/// <summary>The display a request is about. A name that doesn't exist was answered before this.</summary>
+internal sealed record Selected(LcdDisplay Display)
+{
+    public static ValueTask<Selected?> BindAsync(HttpContext context) =>
+        ValueTask.FromResult(context.RequestServices.GetRequiredService<DisplayCatalog>().For(context) is { } display ? new Selected(display) : null);
+}
+
+/// <param name="MainPort">The port of the first display, needed when its config doesn't have one yet.</param>
+internal sealed record AddDisplayRequest(string Name, string Port, string Theme, string? MainPort);
+
+internal sealed record RemoveDisplayResult(string Backup);
 
 internal sealed record ApplyRequest(string Theme);
 

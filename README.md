@@ -253,7 +253,7 @@ If you don't know which port is which, unplug one display and run `lcd4linux-the
 
 The `front` display uses `/etc/lcd4linux/displays/front/lcd4linux.conf` and `lcd4linux-ax206@front.service`. Its service sets `LCD4LINUX_DISPLAY=front`, which a theme can use to keep a temp file per display.
 
-The web UI and the OpenMediaVault plugin manage the first display only.
+In Docker, add displays from the [web page](#web-ui-and-docker) instead. The OpenMediaVault plugin manages the first display only.
 
 On FreeBSD, `Port 'usb:...'` works too, but the package has a service for one display.
 
@@ -326,12 +326,15 @@ Then open `http://<host>:8080`. Settings are environment variables:
 | `ThemeEditor__Password` | none | Needed to apply themes, read or edit the live config and restart lcd4linux. Without it the page is read-only. |
 | `ThemeEditor__Daemon` | `Child` in Docker, `Command` otherwise | `Child` runs lcd4linux itself, `Command` runs `ThemeEditor__RestartCommand`, `None` only writes the config. |
 | `ThemeEditor__RestartCommand` | `systemctl restart lcd4linux-ax206` | Used in `Command` mode, for a host install next to the packaged service. |
+| `ThemeEditor__DisplayRestartCommand` | `systemctl restart lcd4linux-ax206@{display}` | The same for an added display; `{display}` stands for its name. |
 | `ThemeEditor__DataDir` | `/usr/share/lcd4linux` | lcd4linux's working directory, holding `themes/` and `fonts/`. |
-| `ThemeEditor__ConfigFile` | `/etc/lcd4linux/lcd4linux.conf` | The config lcd4linux runs. |
+| `ThemeEditor__ConfigFile` | `/etc/lcd4linux/lcd4linux.conf` | The config the first display runs. Added displays have theirs in `displays/` next to it. |
 
 Theme configs can run shell commands through `exec()`, so anyone who can save the config can run commands as root on the machine. Use a strong password and keep the port on your local network, or put it behind your NAS's reverse proxy. Outside Docker the server listens on `localhost:5000` unless you set `ASPNETCORE_URLS`.
 
 Readings in the previews use the sample level slider, the same as the desktop editor; the display itself shows the real values.
+
+With more than one display, a picker at the top of the page chooses the one you preview, edit, restart and read the log of. In Docker, which runs one lcd4linux per display, "Add display" and "Remove display" are on the page too. Adding the second one also asks which USB port the first is on, so the two can't swap. On a host install, add and remove displays with `lcd4linux-theme`, as described in [More than one display](#more-than-one-display).
 
 ### Without Docker
 

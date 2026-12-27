@@ -37,104 +37,181 @@ public sealed class ThemeCatalog(EditorOptions options)
 
 public sealed record ActiveStatus(bool Exists, string? Theme, bool Modified);
 
-/// <summary>The config lcd4linux runs, changed the same way lcd4linux-theme changes it.</summary>
-public sealed class ActiveConfig(EditorOptions options, TimeProvider clock)
+/// <summary>The configs lcd4linux runs, changed the same way lcd4linux-theme changes them.</summary>
+public sealed class ActiveConfig(EditorOptions options, DisplayCatalog displays, TimeProvider clock)
 {
+    // One for all displays: a change to one looks at the ports of the others.
     private readonly SemaphoreSlim _gate = new(1, 1);
 
-    public ActiveStatus Status()
+    public ActiveStatus Status(LcdDisplay display)
     {
-        if (!File.Exists(options.ConfigFile)) return new ActiveStatus(false, null, false);
-        if (!File.Exists(options.MarkerFile)) return new ActiveStatus(true, null, false);
+        if (!File.Exists(display.ConfigFile)) return new ActiveStatus(false, null, false);
+        if (!File.Exists(display.MarkerFile)) return new ActiveStatus(true, null, false);
 
-        var theme = File.ReadAllText(options.MarkerFile).Trim();
-        bool modified = File.GetLastWriteTimeUtc(options.ConfigFile) > File.GetLastWriteTimeUtc(options.MarkerFile);
-        return new ActiveStatus(true, theme.Length == 0 ? null : theme, modified);
+        var theme = File.ReadAllText(display.MarkerFile).Trim();
+        return new ActiveStatus(true, theme.Length == 0 ? null : theme, IsNewerThanMarker(display));
     }
 
-    public Theme? Load() =>
-        File.Exists(options.ConfigFile) ? Theme.Load(options.ConfigFile, options.DataDir) : null;
+    public Theme? Load(LcdDisplay display) =>
+        File.Exists(display.ConfigFile) ? Theme.Load(display.ConfigFile, options.DataDir) : null;
+
+    /// <summary>The display's Port, or null when it has none or it is an expression.</summary>
+    public string? Port(LcdDisplay display) => Load(display) is { } config ? DisplaySettings.Read(config).Port : null;
 
     /// <summary>
-    /// Installs a theme as the live config, keeping the settings that belong to
+    /// Installs a theme as a display's config, keeping the settings that belong to
     /// the display (see <see cref="DisplaySettings"/>): backs up a config that differs,
-    /// writes it readable by its owner only (lcd4linux refuses anything wider)
+    /// writes it readable by its owner only (a config can hold passwords)
     /// and records the theme name.
     /// </summary>
-    public async Task<string?> ApplyAsync(ThemeInfo theme, CancellationToken cancellationToken)
-    {
-        await _gate.WaitAsync(cancellationToken);
-        try
+    public Task<string?> ApplyAsync(LcdDisplay display, ThemeInfo theme, CancellationToken cancellationToken) =>
+        WithGateAsync(() =>
         {
-            var incoming = Theme.Load(theme.FullPath, options.DataDir);
-            if (Load() is { } current) DisplaySettings.Read(current).ApplyTo(incoming, Array.Empty<int>());
-            var bytes = incoming.ToBytes();
-            string? backup = await BackupIfDifferentAsync(bytes, cancellationToken);
+            var current = Load(display);
+            var settings = current == null ? new DisplaySettings(null, null, null) : DisplaySettings.Read(current);
+            return ApplyAsync(display, theme, settings, cancellationToken);
+        }, cancellationToken);
 
-            Directory.CreateDirectory(Path.GetDirectoryName(options.ConfigFile)!);
-            var temp = TempPathFor(options.ConfigFile);
-            try
+    /// <summary>
+    /// Adds a display with a theme on a USB port. The main display has to be tied to
+    /// its own port, as it could pick the new display otherwise; when it isn't yet,
+    /// <paramref name="mainPort"/> says where it is. Returns whether that changed it.
+    /// </summary>
+    public Task<bool> AddAsync(string name, string port, ThemeInfo theme, string? mainPort, CancellationToken cancellationToken) =>
+        WithGateAsync(async () =>
+        {
+            var display = displays.New(name);
+            CheckPort(display, port);
+
+            var main = Load(displays.Main) ?? throw new DisplayException("Set up the first display before adding another: apply a theme to it.");
+            bool pinMain = DisplaySettings.IsAx206(main) && !DisplaySettings.IsPhysicalPort(DisplaySettings.Read(main).Port);
+            if (pinMain)
             {
-                await File.WriteAllBytesAsync(temp, bytes, cancellationToken);
-                MakeOwnerOnly(temp);
-                File.Move(temp, options.ConfigFile, overwrite: true);
-            }
-            catch
-            {
-                TryDelete(temp);
-                throw;
+                if (string.IsNullOrEmpty(mainPort))
+                    throw new DisplayException("The first display isn't tied to a USB port yet, so the two could swap. Choose the port it is on too.");
+                CheckPort(displays.Main, mainPort);
+                if (mainPort == port) throw new DisplayException("Both displays can't be on the same USB port.");
+                await SetPortAsync(displays.Main, main, mainPort, cancellationToken);
             }
 
-            // Written after the config so it is not older than it, which would read as "modified".
-            await File.WriteAllTextAsync(options.MarkerFile, theme.Name + "\n", cancellationToken);
-            return backup;
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
+            await ApplyAsync(display, theme, new DisplaySettings(port, null, null), cancellationToken);
+            return pinMain;
+        }, cancellationToken);
 
-    /// <summary>Text of the live config, or null when there is none.</summary>
-    public string? ReadSource() => Load()?.Document.ToText();
-
-    /// <summary>Saves new text over the live config, keeping its encoding and permissions.</summary>
-    public async Task SaveSourceAsync(string text, CancellationToken cancellationToken)
-    {
-        await _gate.WaitAsync(cancellationToken);
-        try
+    /// <summary>Takes an added display off the list, keeping its config as a backup.</summary>
+    public Task<string> RemoveAsync(LcdDisplay display, CancellationToken cancellationToken) =>
+        WithGateAsync(() =>
         {
-            var existing = Load();
+            var backup = Backup(display);
+            File.Delete(display.ConfigFile);
+            File.Delete(display.MarkerFile);
+            return Task.FromResult(backup);
+        }, cancellationToken);
+
+    /// <summary>Text of a display's config, or null when there is none.</summary>
+    public string? ReadSource(LcdDisplay display) => Load(display)?.Document.ToText();
+
+    /// <summary>Saves new text over a display's config, keeping its encoding and permissions.</summary>
+    public Task SaveSourceAsync(LcdDisplay display, string text, CancellationToken cancellationToken) =>
+        WithGateAsync(() =>
+        {
+            var existing = Load(display);
             if (existing != null)
             {
-                existing.WithText(text).Save(options.ConfigFile);
+                existing.WithText(text).Save(display.ConfigFile);
             }
             else
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(options.ConfigFile)!);
-                Theme.FromText(text, options.DataDir).Save(options.ConfigFile);
-                MakeOwnerOnly(options.ConfigFile);
+                Directory.CreateDirectory(Path.GetDirectoryName(display.ConfigFile)!);
+                Theme.FromText(text, options.DataDir).Save(display.ConfigFile);
+                MakeOwnerOnly(display.ConfigFile);
             }
-        }
-        finally
-        {
-            _gate.Release();
-        }
+            return Task.FromResult(true);
+        }, cancellationToken);
+
+    private async Task<string?> ApplyAsync(LcdDisplay display, ThemeInfo theme, DisplaySettings settings, CancellationToken cancellationToken)
+    {
+        var incoming = Theme.Load(theme.FullPath, options.DataDir);
+        var taken = Others(display).Select(d => DisplaySettings.Read(d.Config).VncPort).OfType<int>().ToList();
+        settings.ApplyTo(incoming, taken);
+        if (!display.IsMain && DisplaySettings.IsAx206(incoming) && !DisplaySettings.IsPhysicalPort(DisplaySettings.Read(incoming).Port))
+            throw new DisplayException($"The {display.Name} display has no USB port, so it could take over another display. Set its Port to one such as 'usb:1-6' first.");
+
+        var backup = await InstallAsync(display, incoming, cancellationToken);
+        // Written after the config so it is not older than it, which would read as "modified".
+        await File.WriteAllTextAsync(display.MarkerFile, theme.Name + "\n", cancellationToken);
+        return backup;
     }
 
-    private async Task<string?> BackupIfDifferentAsync(byte[] incoming, CancellationToken cancellationToken)
+    private async Task SetPortAsync(LcdDisplay display, Theme config, string port, CancellationToken cancellationToken)
     {
-        if (!File.Exists(options.ConfigFile)) return null;
-        var current = await File.ReadAllBytesAsync(options.ConfigFile, cancellationToken);
-        if (current.AsSpan().SequenceEqual(incoming)) return null;
+        bool marked = File.Exists(display.MarkerFile) && !IsNewerThanMarker(display);
+        new DisplaySettings(port, null, null).ApplyTo(config, Array.Empty<int>());
+        await InstallAsync(display, config, cancellationToken);
+        // A new port doesn't make it an edited theme.
+        if (marked) File.SetLastWriteTimeUtc(display.MarkerFile, File.GetLastWriteTimeUtc(display.ConfigFile));
+    }
 
-        var name = $"{options.ConfigFile}.bak.{clock.GetLocalNow():yyyyMMdd-HHmmss}";
+    private void CheckPort(LcdDisplay display, string port)
+    {
+        if (!DisplaySettings.IsPhysicalPort(port))
+            throw new DisplayException($"'{port}' is not a USB port. Use a name such as usb:1-5.");
+        foreach (var other in Others(display))
+            if (DisplaySettings.Read(other.Config).Port == port)
+                throw new DisplayException($"{port} is already used by the {other.Display.Name} display.");
+    }
+
+    private IEnumerable<(LcdDisplay Display, Theme Config)> Others(LcdDisplay display) =>
+        from other in displays.List()
+        where other.Name != display.Name
+        let config = Load(other)
+        where config != null
+        select (other, config);
+
+    /// <summary>Puts a config in place in one step. Returns the backup of the one it replaces, if that differs.</summary>
+    private async Task<string?> InstallAsync(LcdDisplay display, Theme config, CancellationToken cancellationToken)
+    {
+        var bytes = config.ToBytes();
+        string? backup = null;
+        if (File.Exists(display.ConfigFile) &&
+            !(await File.ReadAllBytesAsync(display.ConfigFile, cancellationToken)).AsSpan().SequenceEqual(bytes))
+            backup = Backup(display);
+
+        Directory.CreateDirectory(Path.GetDirectoryName(display.ConfigFile)!);
+        var temp = TempPathFor(display.ConfigFile);
+        try
+        {
+            await File.WriteAllBytesAsync(temp, bytes, cancellationToken);
+            MakeOwnerOnly(temp);
+            File.Move(temp, display.ConfigFile, overwrite: true);
+        }
+        catch
+        {
+            TryDelete(temp);
+            throw;
+        }
+        return backup;
+    }
+
+    private string Backup(LcdDisplay display)
+    {
+        var name = $"{display.ConfigFile}.bak.{clock.GetLocalNow():yyyyMMdd-HHmmss}";
         var backup = name;
         for (int i = 1; File.Exists(backup); i++) backup = $"{name}-{i}";
-        File.Copy(options.ConfigFile, backup);
+        File.Copy(display.ConfigFile, backup);
         MakeOwnerOnly(backup);
         return backup;
     }
+
+    private async Task<T> WithGateAsync<T>(Func<Task<T>> action, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try { return await action(); }
+        finally { _gate.Release(); }
+    }
+
+    private static bool IsNewerThanMarker(LcdDisplay display) =>
+        File.GetLastWriteTimeUtc(display.ConfigFile) > File.GetLastWriteTimeUtc(display.MarkerFile);
 
     private static string TempPathFor(string target) =>
         Path.Combine(Path.GetDirectoryName(target) ?? ".", "." + Path.GetFileName(target) + "." + Path.GetRandomFileName() + ".tmp");

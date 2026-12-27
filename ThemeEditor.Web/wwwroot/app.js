@@ -5,6 +5,9 @@ const $ = (id) => document.getElementById(id);
 const state = {
   editing: false,           // the server has a password set
   password: sessionStorage.getItem("lcd4linux.password"),
+  display: new URLSearchParams(location.search).get("display") || "main",
+  displays: [],            // name and USB port of each display
+  connected: [],           // USB ports with a display on them
   activeTheme: null,
   themes: [],
 };
@@ -17,10 +20,16 @@ function authHeaders() {
   return state.password ? { Authorization: "Basic " + btoa(unescape(encodeURIComponent(":" + state.password))) } : {};
 }
 
+/** The address of a server call about the chosen display. */
+function apiUrl(path) {
+  if (state.display === "main") return "api" + path;
+  return "api" + path + (path.includes("?") ? "&" : "?") + "display=" + encodeURIComponent(state.display);
+}
+
 async function api(path, { method = "GET", body, text = false } = {}) {
   const headers = authHeaders();
   if (body !== undefined) headers["Content-Type"] = "application/json";
-  const response = await fetch("api" + path, {
+  const response = await fetch(apiUrl(path), {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -37,7 +46,9 @@ async function api(path, { method = "GET", body, text = false } = {}) {
       const problem = await response.json();
       detail = problem.detail || problem.title || detail;
     } catch { /* not JSON */ }
-    throw new Error(detail);
+    const error = new Error(detail);
+    error.status = response.status;
+    throw error;
   }
   if (response.status === 204) return null;
   return text ? response.text() : response.json();
@@ -74,7 +85,17 @@ function level() {
 }
 
 async function refreshStatus() {
-  const status = await api("/status");
+  const asked = state.display;
+  let status;
+  try {
+    status = await api("/status");
+  } catch (error) {
+    // The chosen display was removed somewhere else.
+    if (error.status !== 404 || asked === "main" || asked !== state.display) throw error;
+    return selectDisplay("main");
+  }
+  if (asked !== state.display) return; // another display was chosen meanwhile
+  showDisplays(status);
   state.editing = status.editing;
   state.activeTheme = status.active.theme;
 
@@ -103,7 +124,7 @@ async function refreshStatus() {
 }
 
 function refreshActivePreview() {
-  $("activePreview").src = `api/active/preview.png?level=${level()}&t=${Date.now()}`;
+  $("activePreview").src = apiUrl(`/active/preview.png?level=${level()}&t=${Date.now()}`);
 }
 
 function updateEditControls() {
@@ -111,6 +132,80 @@ function updateEditControls() {
   for (const el of document.querySelectorAll("[data-edit]")) el.disabled = !signedIn;
   $("signIn").hidden = !state.editing;
   $("signIn").textContent = state.password ? "Sign out" : "Sign in";
+}
+
+// ---------------------------------------------------------------------------
+// Displays
+// ---------------------------------------------------------------------------
+
+function showDisplays(status) {
+  state.displays = status.displays;
+  state.connected = status.connected;
+  const picker = $("display");
+  const names = status.displays.map((d) => d.name);
+  if (names.join() !== [...picker.options].map((o) => o.value).join())
+    picker.replaceChildren(...names.map((name) => new Option(name, name)));
+  picker.value = state.display;
+  $("displayPicker").hidden = names.length < 2;
+  $("addDisplay").hidden = !status.canAdd || !status.active.exists;
+  $("removeDisplay").hidden = !status.canAdd || state.display === "main";
+}
+
+async function selectDisplay(name) {
+  // An open config or log belongs to the display it was opened for.
+  $("editor").hidden = true;
+  $("logPanel").hidden = true;
+  state.display = name;
+  history.replaceState(null, "", name === "main" ? "./" : "?display=" + encodeURIComponent(name));
+  await refreshStatus();
+}
+
+function isPhysicalPort(port) {
+  return !!port && port.startsWith("usb:");
+}
+
+async function openAddDisplay() {
+  await refreshStatus(); // which ports are connected right now
+  const main = state.displays.find((d) => d.name === "main");
+  const used = state.displays.map((d) => d.port);
+  const free = state.connected.filter((port) => !used.includes(port));
+  $("addError").hidden = true;
+  $("newName").value = "";
+  $("mainPort").value = "";
+  $("mainPortRow").hidden = isPhysicalPort(main.port);
+  $("newPort").value = isPhysicalPort(main.port) && free.length === 1 ? free[0] : "";
+  $("usbPorts").replaceChildren(...free.map((port) => new Option(port, port)));
+  $("connectedPorts").textContent = state.connected.length
+    ? `Displays are connected to ${state.connected.join(", ")}. To find out which is which, unplug one and open this again.`
+    : "No connected display was found.";
+  $("newTheme").replaceChildren(...state.themes.map((t) => new Option(t.name, t.name)));
+  $("newTheme").value = state.activeTheme || "SimpleBlue";
+  $("addDialog").showModal();
+}
+
+async function addDisplay(event) {
+  event.preventDefault();
+  const name = $("newName").value;
+  try {
+    const result = await api("/displays", {
+      method: "POST",
+      body: { name, port: $("newPort").value.trim(), theme: $("newTheme").value, mainPort: $("mainPort").value.trim() || null },
+    });
+    $("addDialog").close();
+    say(`Added ${name}. ${result.message}`, !result.ok);
+    await selectDisplay(name);
+  } catch (error) {
+    $("addError").textContent = error.message;
+    $("addError").hidden = false;
+  }
+}
+
+async function removeDisplay() {
+  const name = state.display;
+  if (!confirm(`Remove the ${name} display? Its config is kept as a backup.`)) return;
+  const result = await api("/displays/" + encodeURIComponent(name), { method: "DELETE" });
+  say(`Removed ${name}. Its config is saved as ${result.backup}.`);
+  await selectDisplay("main");
 }
 
 // ---------------------------------------------------------------------------
@@ -157,7 +252,8 @@ function filterThemes() {
 }
 
 async function applyTheme(name) {
-  if (!confirm(`Apply ${name}? The current config is backed up first if it differs.`)) return;
+  const where = state.displays.length > 1 ? ` to the ${state.display} display` : "";
+  if (!confirm(`Apply ${name}${where}? The current config is backed up first if it differs.`)) return;
   const result = await api("/active/apply", { method: "POST", body: { theme: name } });
   say(`Applied ${result.theme}. ${result.restart.message}` + (result.backup ? ` Previous config saved as ${result.backup}.` : ""),
       !result.restart.ok);
@@ -170,7 +266,9 @@ async function applyTheme(name) {
 // ---------------------------------------------------------------------------
 
 async function openEditor() {
+  const asked = state.display;
   const text = await api("/active/source", { text: true });
+  if (asked !== state.display) return;
   $("source").value = text;
   $("logPanel").hidden = true;
   $("editor").hidden = false;
@@ -191,7 +289,9 @@ async function restartDaemon() {
 }
 
 async function showLog() {
+  const asked = state.display;
   const lines = await api("/daemon/log");
+  if (asked !== state.display) return;
   $("log").textContent = lines.length ? lines.join("\n") : "Nothing yet.";
   $("editor").hidden = true;
   $("logPanel").hidden = false;
@@ -241,7 +341,14 @@ function wire() {
   $("signIn").addEventListener("click", openSignIn);
   $("signInForm").addEventListener("submit", signIn);
   $("cancelSignIn").addEventListener("click", () => $("signInDialog").close());
-  $("openEditor").addEventListener("click", () => { location.href = "editor.html"; });
+  $("openEditor").addEventListener("click", () => {
+    location.href = "editor.html" + (state.display === "main" ? "" : "?display=" + encodeURIComponent(state.display));
+  });
+  $("display").addEventListener("change", () => attempt(() => selectDisplay($("display").value)));
+  $("addDisplay").addEventListener("click", () => attempt(openAddDisplay));
+  $("addForm").addEventListener("submit", addDisplay);
+  $("cancelAdd").addEventListener("click", () => $("addDialog").close());
+  $("removeDisplay").addEventListener("click", () => attempt(removeDisplay));
   $("restart").addEventListener("click", () => attempt(restartDaemon));
   $("editConfig").addEventListener("click", () => attempt(openEditor));
   $("save").addEventListener("click", () => attempt(() => saveSource(true)));

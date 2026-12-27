@@ -24,7 +24,10 @@ public sealed class EditorOptions
     /// <summary>lcd4linux's working directory, holding themes/ and fonts/. Relative paths in configs resolve here.</summary>
     public string DataDir { get; set; } = "/usr/share/lcd4linux";
 
-    /// <summary>The config lcd4linux runs.</summary>
+    /// <summary>
+    /// The config the first display's lcd4linux runs. Added displays have theirs
+    /// in displays/ next to it.
+    /// </summary>
     public string ConfigFile { get; set; } = "/etc/lcd4linux/lcd4linux.conf";
 
     /// <summary>
@@ -38,13 +41,16 @@ public sealed class EditorOptions
     /// <summary>Shell command for <see cref="DaemonMode.Command"/>.</summary>
     public string RestartCommand { get; set; } = "systemctl restart lcd4linux-ax206";
 
+    /// <summary>The same for an added display; {display} stands for its name.</summary>
+    public string DisplayRestartCommand { get; set; } = "systemctl restart lcd4linux-ax206@{display}";
+
     /// <summary>The lcd4linux binary for <see cref="DaemonMode.Child"/>.</summary>
     public string Lcd4LinuxPath { get; set; } = "/usr/bin/lcd4linux";
 
     public string ThemesDir => Path.Combine(DataDir, "themes");
 
-    /// <summary>Same marker lcd4linux-theme writes, so the CLI and the web UI agree on the current theme.</summary>
-    public string MarkerFile => Path.Combine(Path.GetDirectoryName(ConfigFile) ?? ".", ".current-theme");
+    /// <summary>Where Linux lists the USB devices, to show which ports have a display.</summary>
+    public string UsbDevicesDir { get; set; } = "/sys/bus/usb/devices";
 
     public bool EditingEnabled => !string.IsNullOrEmpty(Password);
 }
