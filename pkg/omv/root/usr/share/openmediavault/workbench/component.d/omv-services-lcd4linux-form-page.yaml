@@ -50,6 +50,20 @@ data:
               - theme
             typeConfig: >-
               download.php?service=LCD4Linux&method=getThemePreview&params={{ ['{"theme":"', theme, '"}'] | join | encodeuricomponent }}
+      - type: select
+        name: port
+        label: _("USB port")
+        value: ""
+        valueField: name
+        textField: text
+        store:
+          proxy:
+            service: LCD4Linux
+            get:
+              method: enumeratePorts
+              params:
+                keep: true
+        hint: _("Only needed with more than one display, to tell them apart. To find out which is which, unplug one and reload this page.")
       - type: divider
         title: _("Theme editor")
       - type: checkbox
@@ -72,6 +86,10 @@ data:
         value: ""
         hint: _("Needed to apply themes, edit the config or restart the display; without it the theme editor is read-only. Theme configs can run commands as root, so choose a strong password and keep the port on your local network.")
     buttons:
+      - text: _("More displays")
+        execute:
+          type: url
+          url: "/services/lcd4linux-displays"
       - text: _("Open theme editor")
         enabledConstraint:
           operator: truthy

@@ -1,0 +1,6 @@
+version: "1.0"
+type: route
+data:
+  url: "/services/lcd4linux-displays"
+  title: _("LCD4Linux displays")
+  component: omv-services-lcd4linux-display-datatable-page

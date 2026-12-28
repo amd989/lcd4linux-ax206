@@ -253,7 +253,7 @@ If you don't know which port is which, unplug one display and run `lcd4linux-the
 
 The `front` display uses `/etc/lcd4linux/displays/front/lcd4linux.conf` and `lcd4linux-ax206@front.service`. Its service sets `LCD4LINUX_DISPLAY=front`, which a theme can use to keep a temp file per display.
 
-In Docker, add displays from the [web page](#web-ui-and-docker) instead. The OpenMediaVault plugin manages the first display only.
+In Docker, add displays from the [web page](#web-ui-and-docker) instead. On openmediavault, use the [plugin](#openmediavault-plugin).
 
 On FreeBSD, `Port 'usb:...'` works too, but the package has a service for one display.
 
@@ -353,7 +353,10 @@ It adds Services > LCD4Linux, where you can:
 - turn the display on or off,
 - pick one of the bundled themes, with a preview of the one you pick (applied when you change it there, after backing up a config that differs; a theme picked or edited in the theme editor is left alone),
 - turn on the theme editor (the web UI above), set its port and password, and open it,
+- tie the display to a USB port and add more displays, each with its own port and theme,
 - read the display and theme editor logs under Diagnostics > Logs.
+
+To add a second display, choose the first one's USB port on that page and save, then open More displays and create one with a name, a port and a theme. Apply the changes as usual. The table lists the displays added there. To manage one you added with `lcd4linux-theme`, create it with the same name; its config is backed up if the theme you choose differs. Deleting a display keeps a backup of its config in `/etc/lcd4linux/displays/`.
 
 ## Themes
 

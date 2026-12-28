@@ -1,0 +1,83 @@
+version: "1.0"
+type: component
+data:
+  name: omv-services-lcd4linux-display-form-page
+  type: formPage
+  config:
+    request:
+      service: LCD4Linux
+      get:
+        method: getDisplay
+        params:
+          uuid: "{{ _routeParams.uuid }}"
+      post:
+        method: setDisplay
+    fields:
+      - type: confObjUuid
+      - type: checkbox
+        name: enable
+        label: _("Enable")
+        value: true
+      - type: textInput
+        name: name
+        label: _("Name")
+        value: ""
+        hint: _("Such as front. Letters, digits, - and _. It can't be changed later.")
+        validators:
+          required: true
+          maxLength: 32
+          pattern:
+            pattern: '^[A-Za-z0-9][A-Za-z0-9_-]*$'
+            errorData: _("Use letters, digits, - and _, starting with a letter or digit.")
+      - type: select
+        name: port
+        label: _("USB port")
+        placeholder: _("Select a USB port ...")
+        value: ""
+        valueField: name
+        textField: text
+        store:
+          proxy:
+            service: LCD4Linux
+            get:
+              method: enumeratePorts
+        hint: _("Where the display is plugged in. To find out which is which, unplug one and reload this page.")
+        validators:
+          required: true
+      - type: select
+        name: theme
+        label: _("Theme")
+        placeholder: _("Select a theme ...")
+        value: "SimpleBlue"
+        valueField: name
+        textField: text
+        store:
+          proxy:
+            service: LCD4Linux
+            get:
+              method: enumerateThemes
+              params:
+                keep: false
+        hint: _("Applied when you pick a different one here, backing up the current config first if it differs. A theme picked or edited in the theme editor is left alone until you change this.")
+        validators:
+          required: true
+      - type: image
+        name: preview
+        value: "download.php?service=LCD4Linux&method=getThemePreview&params=%7B%22theme%22%3A%22SimpleBlue%22%7D"
+        height: 240
+        submitValue: false
+        modifiers:
+          - type: value
+            deps:
+              - theme
+            typeConfig: >-
+              download.php?service=LCD4Linux&method=getThemePreview&params={{ ['{"theme":"', theme, '"}'] | join | encodeuricomponent }}
+    buttons:
+      - template: submit
+        execute:
+          type: url
+          url: "/services/lcd4linux-displays"
+      - template: cancel
+        execute:
+          type: url
+          url: "/services/lcd4linux-displays"

@@ -1,0 +1,31 @@
+{
+  "type": "config",
+  "id": "conf.service.lcd4linux.display",
+  "title": "LCD4Linux display",
+  "queryinfo": {
+    "xpath": "//services/lcd4linux/displays/display",
+    "iterable": true,
+    "idproperty": "uuid"
+  },
+  "properties": {
+    "uuid": {
+      "type": "string",
+      "format": "uuidv4"
+    },
+    "enable": {
+      "type": "boolean",
+      "default": false
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$"
+    },
+    "port": {
+      "type": "string",
+      "pattern": "^usb:([1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5])-([1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5])(\\.([1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5])){0,6}$"
+    },
+    "theme": {
+      "type": "string"
+    }
+  }
+}

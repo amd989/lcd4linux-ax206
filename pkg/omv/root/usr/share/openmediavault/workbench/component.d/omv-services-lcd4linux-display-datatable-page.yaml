@@ -1,0 +1,63 @@
+version: "1.0"
+type: component
+data:
+  name: omv-services-lcd4linux-display-datatable-page
+  type: datatablePage
+  config:
+    autoReload: false
+    stateId: 5b0c7a52-6a0e-4f0e-9d43-2f6b8f0f8c11
+    hints:
+      - type: info
+        text: _("Displays besides the first one, each with its own theme. The first display has to be tied to a USB port, in its settings, before you add one.")
+    sorters:
+      - dir: asc
+        prop: name
+    store:
+      proxy:
+        service: LCD4Linux
+        get:
+          method: getDisplayList
+    rowEnumFmt: "{{ name }}"
+    columns:
+      - name: _("Enabled")
+        prop: enable
+        flexGrow: 1
+        sortable: true
+        cellTemplateName: checkIcon
+      - name: _("Running")
+        prop: running
+        flexGrow: 1
+        sortable: true
+        cellTemplateName: checkIcon
+      - name: _("Name")
+        prop: name
+        flexGrow: 2
+        sortable: true
+      - name: _("USB port")
+        prop: port
+        flexGrow: 2
+        sortable: true
+      - name: _("Current theme")
+        prop: current
+        flexGrow: 3
+        sortable: true
+    actions:
+      - template: create
+        execute:
+          type: url
+          url: "/services/lcd4linux-displays/create"
+      - template: edit
+        execute:
+          type: url
+          url: "/services/lcd4linux-displays/edit/{{ _selected[0].uuid }}"
+      - template: delete
+        execute:
+          type: request
+          request:
+            service: LCD4Linux
+            method: deleteDisplay
+            params:
+              uuid: "{{ uuid }}"
+    buttons:
+      - template: back
+        url: "/services/lcd4linux"

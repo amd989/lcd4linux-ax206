@@ -1,7 +1,7 @@
 <?php
 /**
  * openmediavault-lcd4linux: applies the settings with the "lcd4linux" Salt
- * state and reports the display service on the dashboard.
+ * state and reports the display services on the dashboard.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -20,13 +20,24 @@ class OMVModuleLCD4Linux extends \OMV\Engine\Module\ServiceAbstract
     public function getStatus()
     {
         $db = \OMV\Config\Database::getInstance();
-        $object = $db->get("conf.service.lcd4linux");
-        $systemCtl = new \OMV\System\SystemCtl("lcd4linux-ax206");
+        $units = $db->get("conf.service.lcd4linux")->get("enable") ? ["lcd4linux-ax206"] : [];
+        foreach ($db->get("conf.service.lcd4linux.display") as $display) {
+            if ($display->get("enable")) {
+                $units[] = "lcd4linux-ax206@" . $display->get("name");
+            }
+        }
+        $enabled = !empty($units);
+        // Running means every display that is turned on.
+        $running = true;
+        foreach ($units ?: ["lcd4linux-ax206"] as $unit) {
+            $systemCtl = new \OMV\System\SystemCtl($unit);
+            $running = $running && $systemCtl->isActive();
+        }
         return [
             "name" => $this->getName(),
             "title" => gettext("LCD4Linux"),
-            "enabled" => $object->get("enable"),
-            "running" => $systemCtl->isActive()
+            "enabled" => $enabled,
+            "running" => $running
         ];
     }
 
@@ -35,6 +46,11 @@ class OMVModuleLCD4Linux extends \OMV\Engine\Module\ServiceAbstract
         $dispatcher->addListener(
             OMV_NOTIFY_MODIFY,
             "org.openmediavault.conf.service.lcd4linux",
+            [$this, "setDirty"]
+        );
+        $dispatcher->addListener(
+            OMV_NOTIFY_CREATE | OMV_NOTIFY_MODIFY | OMV_NOTIFY_DELETE,
+            "org.openmediavault.conf.service.lcd4linux.display",
             [$this, "setDirty"]
         );
     }
