@@ -224,7 +224,7 @@ dpf_ax_open: found AX206 usb0 at usb:1-5
 dpf_ax_open: found AX206 usb1 at usb:1-6
 ```
 
-If nothing is connected to that port, lcd4linux stops with an error rather than use another display. If you move a display to another socket, update its `Port`.
+If nothing is connected to that port, lcd4linux stops with an error rather than use another display. It also stops with an error when its display is unplugged while it runs. The packaged systemd service then starts it again every 10 seconds, so the display comes back on its own after you plug it back into the same port. If you move a display to another socket, update its `Port`.
 
 ### More than one display
 

@@ -475,5 +475,6 @@ int main(int argc, char *argv[])
     }
     free(my_argv);
 
-    exit(0);
+    /* a driver sets -1 when it lost its display; fail, so that a service manager starts us again */
+    exit(got_signal < 0 ? 1 : 0);
 }

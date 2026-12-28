@@ -122,6 +122,8 @@ int dpf_ax_getheight(DPFAXHANDLE h);
 
 static char Name[] = "DPF";
 
+extern int got_signal;
+
 
 /*
  * Dpf status
@@ -851,6 +853,12 @@ static int wrap_scsi(DPFContext * h, unsigned char *cmd, int cmdlen, char out,
     g_buf[11] = block_len >> 24;
 
     ret = libusb_bulk_transfer(h->udev, ENDPT_OUT, g_buf, sizeof(g_buf), &transfered, 1000);
+    // This handle never works again, not even when the display is plugged back in, so leave the
+    // main loop and let the service start lcd4linux again. Other errors can be brief: carry on.
+    if (ret == LIBUSB_ERROR_NO_DEVICE && got_signal == 0) {
+        error("%s: the display was unplugged, exiting", Name);
+        got_signal = -1;
+    }
     if (ret != 0)
         return ret;
 
