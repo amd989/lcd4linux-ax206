@@ -15,6 +15,7 @@ ${CC:-cc} -Wall -Wextra -shared -fPIC -o "$work/fake_libusb.so" "$here/fake_libu
 
 # start <layout>: runs lcd4linux in the background on the display at 1-6, with
 # another display at 1-5. The Busy layout keeps drawing, Still draws once.
+# Not run through timeout(1): not every version passes on the exit status.
 start() {
     cat > "$usb.conf" <<CONF
 Display dpf {
@@ -45,7 +46,7 @@ Layout '$1'
 CONF
     chmod 600 "$usb.conf"
     FAKE_USB="1-5 1-6" FAKE_USB_DIR=$usb LD_PRELOAD=$work/fake_libusb.so \
-        timeout 30 "$lcd4linux" -F -f "$usb.conf" >> "$usb.out" 2>&1 &
+        "$lcd4linux" -F -f "$usb.conf" >> "$usb.out" 2>&1 &
     pid=$!
 }
 
@@ -73,6 +74,10 @@ fail() {
 # stop: ends lcd4linux the way systemd does and leaves its exit status in $status.
 stop() {
     kill "$pid" 2>/dev/null
+    if ! wait_for exited; then
+        fail "it did not stop"
+        kill -9 "$pid" 2>/dev/null
+    fi
     wait "$pid"
     status=$?
 }
