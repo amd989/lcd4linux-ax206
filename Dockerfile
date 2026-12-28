@@ -14,23 +14,28 @@
 # Without a password the page is read-only. lcd4linux runs as root inside the
 # container: it needs the USB device and refuses a config that isn't private
 # to the user running it.
+#
+# Themes with a VNC mirror (NAS and OPNSense) also serve the picture on port
+# 5900. Add -p 5900:5900 to reach it, on a trusted network only: the bundled
+# themes set no password.
 
 ARG UBUNTU_VERSION=24.04
 
 # ---------------------------------------------------------------------------
-# lcd4linux, with the DPF driver that drives AX206 displays.
+# lcd4linux, with the DPF driver that drives AX206 displays and the VNC driver
+# that some themes mirror them to.
 FROM ubuntu:${UBUNTU_VERSION} AS lcd4linux
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       build-essential autoconf automake libtool libtool-bin pkg-config \
-      libusb-1.0-0-dev libgd-dev libmosquitto-dev \
+      libusb-1.0-0-dev libgd-dev libmosquitto-dev libvncserver-dev \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY . .
 # automake insists on a ChangeLog; an empty one is enough for a build.
 RUN touch ChangeLog \
  && ./bootstrap \
- && ./configure --with-drivers=DPF \
+ && ./configure --with-drivers=DPF,VNC \
  && make -j"$(nproc)" \
  && ./lcd4linux -l
 
@@ -55,12 +60,13 @@ RUN dotnet publish ThemeEditor.Web/ThemeEditor.Web.csproj \
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble
 # procps for the free/top/ps calls some themes make through exec().
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libusb-1.0-0 libgd3 libmosquitto1 procps \
+ && apt-get install -y --no-install-recommends libusb-1.0-0 libgd3 libmosquitto1 libvncserver1 procps \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=lcd4linux /src/lcd4linux /usr/bin/lcd4linux
-# Fails the build if a library lcd4linux links against is missing here.
-RUN ! ldd /usr/bin/lcd4linux | grep 'not found' && lcd4linux -l > /dev/null
+# Fails the build if a library lcd4linux links against is missing here, or if
+# configure left the VNC driver out, which it only warns about.
+RUN ! ldd /usr/bin/lcd4linux | grep 'not found' && lcd4linux -l | grep '^ *VNC '
 
 COPY themes /usr/share/lcd4linux/themes
 COPY fonts /usr/share/lcd4linux/fonts
