@@ -12,8 +12,9 @@
 #     lcd4linux-ax206
 #
 # Without a password the page is read-only. lcd4linux runs as root inside the
-# container: it needs the USB device and refuses a config that isn't private
-# to the user running it.
+# container: it needs the USB device. It refuses a config that belongs to
+# another user or that others can write to, which matters if you mount a folder
+# of the host at /etc/lcd4linux instead of a volume.
 #
 # Themes with a VNC mirror (NAS and OPNSense) also serve the picture on port
 # 5900. Add -p 5900:5900 to reach it, on a trusted network only: the bundled
