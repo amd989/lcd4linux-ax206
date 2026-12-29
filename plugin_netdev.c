@@ -57,10 +57,6 @@
 static HASH NetDev;
 static char *DELIMITER = " :|\t\n";
 
-#ifndef __FreeBSD__
-static FILE *Stream = NULL;
-#endif
-
 
 #ifdef __FreeBSD__
 
@@ -140,6 +136,7 @@ static int parse_netdev(void)
 {
     int age;
     int row, col;
+    FILE *stream;
     static int first_time = 1;
 
     /* reread every 10 msec only */
@@ -147,23 +144,24 @@ static int parse_netdev(void)
     if (age > 0 && age <= 10)
         return 0;
 
-    if (Stream == NULL)
-        Stream = fopen("/proc/net/dev", "r");
-    if (Stream == NULL) {
+    /* Open it again for every read: some Linux kernels (seen with 6.14) can't
+     * seek in /proc/net files, so rewind() would leave the stream at its end
+     * and the counters would never change. */
+    stream = fopen("/proc/net/dev", "r");
+    if (stream == NULL) {
         error("fopen(/proc/net/dev) failed: %s", strerror(errno));
         return -1;
     }
 
-    rewind(Stream);
     row = 0;
 
-    while (!feof(Stream)) {
+    while (!feof(stream)) {
         char buffer[256];
         char dev[16];
         char *beg, *end;
         unsigned int len;
 
-        if (fgets(buffer, sizeof(buffer), Stream) == NULL)
+        if (fgets(buffer, sizeof(buffer), stream) == NULL)
             break;
 
         switch (++row) {
@@ -211,6 +209,7 @@ static int parse_netdev(void)
         }
     }
 
+    fclose(stream);
     return 0;
 }
 
@@ -293,11 +292,5 @@ int plugin_init_netdev(void)
 
 void plugin_exit_netdev(void)
 {
-#ifndef __FreeBSD__
-    if (Stream != NULL) {
-        fclose(Stream);
-        Stream = NULL;
-    }
-#endif
     hash_destroy(&NetDev);
 }

@@ -106,6 +106,9 @@ jobs:
       - name: Test unplugging a display
         run: sh tests/dpf-unplug.sh ./lcd4linux
 
+      - name: Test the network counters
+        run: sh tests/netdev.sh ./lcd4linux
+
   build-deb:
     runs-on: ubuntu-latest
     timeout-minutes: 60
