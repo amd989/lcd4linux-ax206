@@ -147,3 +147,23 @@ Specialized layouts for networking gear and router dashboards.
 |:---:|:---:|:---:|
 | **[OPNSense](OPNSense/)** | **[NAS](NAS/)** | |
 | [![OPNSense](OPNSense/preview.png)](OPNSense/dpf_opnsense.conf)<br>*OPNSense-styled dashboard with network traffic sparklines, connected devices, system health, and firewall stats. Uses Source Sans 3 font.* | [![NAS](NAS/preview.png)](NAS/dpf_4baynas.conf)<br>*4-bay NAS dashboard with per-bay usage, temperature, I/O, mergerfs summary, and network header. JetBrains Mono. Edit `bay*_path`, `bay*_blk`, and `main_storage` in the config for your system.* | |
+
+---
+
+## Two displays
+
+One NAS dashboard for 7 drives and 3 NVMe drives, split over two portrait displays. Use NAS7Top with NAS7Bottom when they are stacked, or NAS7Left with NAS7Right when they are side by side. Edit `bay*_path`, `bay*_blk`, `nvme*_path`, `nvme*_blk`, `pool_path`, `iface` and `cpu_temp` in the configs for your system. Drive temperatures need the `drivetemp` kernel module. A drive whose mount folder doesn't exist shows `--`; if the folder exists but nothing is mounted there, you see the disk the folder is on.
+
+With a [second display](../README.md#more-than-one-display) called `front`:
+
+```bash
+sudo lcd4linux-theme apply NAS7Top
+sudo lcd4linux-theme apply --display front NAS7Bottom
+```
+
+| | | |
+|:---:|:---:|:---:|
+| **[NAS7Top](NAS7Top/)** | **[NAS7Bottom](NAS7Bottom/)** | |
+| [![NAS7Top](NAS7Top/preview.png)](NAS7Top/dpf_nas7top.conf)<br>*Upper half: hostname, clock, and usage, free space, temperature and activity of 7 drives* | [![NAS7Bottom](NAS7Bottom/preview.png)](NAS7Bottom/dpf_nas7bottom.conf)<br>*Lower half: 3 NVMe drives, pool, CPU, memory and network* | |
+| **[NAS7Left](NAS7Left/)** | **[NAS7Right](NAS7Right/)** | |
+| [![NAS7Left](NAS7Left/preview.png)](NAS7Left/dpf_nas7left.conf)<br>*Left half: bays 1 to 4, CPU and memory* | [![NAS7Right](NAS7Right/preview.png)](NAS7Right/dpf_nas7right.conf)<br>*Right half: bays 5 to 7, 3 NVMe drives, network and pool* | |

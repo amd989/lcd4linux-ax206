@@ -21,9 +21,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ThemeEditor.Core\ThemeEditor.Core.csproj" />
+    <ProjectReference Include="..\ThemeEditor.Mcp.Tools\ThemeEditor.Mcp.Tools.csproj" />
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Keep in step with ThemeEditor.Mcp.Tools, which says why it isn't newer. -->
+    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.4.1" />
     <!-- libSkiaSharp.so without fontconfig, so it runs in a slim Linux image. -->
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="2.88.9" />
   </ItemGroup>

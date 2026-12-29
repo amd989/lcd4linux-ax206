@@ -27,6 +27,9 @@ namespace ThemeEditor.Rendering
         /// <summary>Problems worth showing to the user, such as a missing font file.</summary>
         public string? Warning { get; init; }
 
+        /// <summary>Size of the text itself, for a Truetype widget. Text larger than the widget is cut off.</summary>
+        public (int Width, int Height)? TextSize { get; init; }
+
         public void Dispose() => Bitmap?.Dispose();
     }
 
@@ -184,6 +187,7 @@ namespace ThemeEditor.Rendering
             {
                 Bitmap = bmp, Width = x, Height = y,
                 Visible = p.Bool("visible", true), Center = p.Bool("center"), Warning = warning,
+                TextSize = (brect.Right - brect.Left, brect.Bottom - brect.Top),
             };
         }
 
@@ -201,12 +205,15 @@ namespace ThemeEditor.Rendering
 
         private static SKTypeface LoadTypeface(string path)
         {
-            if (!Typefaces.TryGetValue(path, out var tf))
+            lock (Typefaces)
             {
-                tf = SKTypeface.FromFile(path) ?? SKTypeface.Default;
-                Typefaces[path] = tf;
+                if (!Typefaces.TryGetValue(path, out var tf))
+                {
+                    tf = SKTypeface.FromFile(path) ?? SKTypeface.Default;
+                    Typefaces[path] = tf;
+                }
+                return tf;
             }
-            return tf;
         }
 
         // ------------------------------------------------------------------
@@ -267,7 +274,10 @@ namespace ThemeEditor.Rendering
         private static SKBitmap? LoadImage(string path)
         {
             var stamp = File.GetLastWriteTimeUtc(path);
-            if (Images.TryGetValue(path, out var cached) && cached.Stamp == stamp) return cached.Bitmap;
+            lock (Images)
+            {
+                if (Images.TryGetValue(path, out var cached) && cached.Stamp == stamp) return cached.Bitmap;
+            }
             var bmp = SKBitmap.Decode(path);
             if (bmp == null) return null;
             if (bmp.ColorType != SKColorType.Rgba8888 || bmp.AlphaType != SKAlphaType.Premul)
@@ -277,8 +287,8 @@ namespace ThemeEditor.Rendering
                 bmp.Dispose();
                 bmp = converted;
             }
-            if (Images.TryGetValue(path, out var old)) old.Bitmap.Dispose();
-            Images[path] = (stamp, bmp);
+            // The bitmap this replaces isn't disposed: another thread may be drawing it.
+            lock (Images) Images[path] = (stamp, bmp);
             return bmp;
         }
 

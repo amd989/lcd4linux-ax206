@@ -1,5 +1,4 @@
 using System.Text;
-using SkiaSharp;
 using ThemeEditor.Models;
 using ThemeEditor.Rendering;
 
@@ -274,19 +273,12 @@ public sealed class ActiveConfig(EditorOptions options, DisplayCatalog displays,
 public static class Preview
 {
     /// <summary>Default sample level for live readings, in percent, as in the desktop editor.</summary>
-    public const double DefaultLevel = 65;
+    public const double DefaultLevel = RenderedTheme.DefaultLevel;
 
     public static byte[] RenderPng(Theme theme, double level, DateTime now)
     {
-        level = double.IsFinite(level) ? Math.Clamp(level, 0, 100) : DefaultLevel;
-        var evaluator = ThemeRenderer.CreateEvaluator(theme, level, now);
-        var display = ThemeRenderer.ReadDisplayInfo(theme, evaluator);
-
-        using var renderer = new ThemeRenderer();
-        using var frame = renderer.Render(theme, display, level, now);
-        using var image = SKImage.FromBitmap(frame.Bitmap);
-        using var data = image.Encode(SKEncodedImageFormat.Png, 100);
-        return data.ToArray();
+        using var rendered = RenderedTheme.Render(theme, RenderedTheme.Level(level), now);
+        return rendered.ToPng();
     }
 }
 
@@ -297,7 +289,8 @@ public static class Preview
 /// </summary>
 public static class EditorAuth
 {
-    public static IResult? Check(HttpContext context, EditorOptions options)
+    /// <param name="allowBearer">Also takes the password as a bearer token, the way MCP clients send one.</param>
+    public static IResult? Check(HttpContext context, EditorOptions options, bool allowBearer = false)
     {
         if (!options.EditingEnabled)
             return Results.Problem(
@@ -305,7 +298,8 @@ public static class EditorAuth
                 title: "Editing is off",
                 detail: "Set a password (ThemeEditor__Password) to apply themes, edit the config or restart lcd4linux.");
 
-        return HasPassword(context.Request.Headers.Authorization.ToString(), options.Password!)
+        var header = context.Request.Headers.Authorization.ToString();
+        return HasPassword(header, options.Password!) || (allowBearer && IsBearer(header, options.Password!))
             ? null
             : Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Wrong or missing password");
     }
@@ -326,10 +320,19 @@ public static class EditorAuth
         }
 
         int colon = decoded.IndexOf(':');
-        if (colon < 0) return false;
+        return colon >= 0 && Same(decoded[(colon + 1)..], password);
+    }
 
+    internal static bool IsBearer(string header, string password)
+    {
+        const string scheme = "Bearer ";
+        return header.StartsWith(scheme, StringComparison.OrdinalIgnoreCase) && Same(header[scheme.Length..].Trim(), password);
+    }
+
+    private static bool Same(string text, string password)
+    {
         // Compare hashes so the time taken doesn't depend on where the strings differ.
-        var given = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(decoded[(colon + 1)..]));
+        var given = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(text));
         var expected = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(password));
         return System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(given, expected);
     }

@@ -39,6 +39,8 @@
 !Directory.Build.props
 !ThemeEditor.Core
 !ThemeEditor.Core/**
+!ThemeEditor.Mcp.Tools
+!ThemeEditor.Mcp.Tools/**
 !ThemeEditor.Web
 !ThemeEditor.Web/**
 
