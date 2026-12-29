@@ -322,6 +322,10 @@ get_description() {
         LandscapeMagicBlue)    echo "Sci-fi: 4 radial gauges, network, disk usage" ;;
         LandscapeModernDevice35) echo "Server dashboard: sparklines, memory, disk, uptime" ;;
         NAS)                   echo "4-bay NAS: drive usage, size, temperature" ;;
+        NAS7Bottom)            echo "7-bay NAS on two stacked displays, lower half" ;;
+        NAS7Left)              echo "7-bay NAS on two displays side by side, left half" ;;
+        NAS7Right)             echo "7-bay NAS on two displays side by side, right half" ;;
+        NAS7Top)               echo "7-bay NAS on two stacked displays, upper half" ;;
         OPNSense)              echo "OPNSense: network traffic, firewall, system health" ;;
         SimpleBlue)            echo "Blue: CPU, RAM, GPU, temperature" ;;
         SimpleBlueFall)        echo "Blue, alternate background" ;;
