@@ -8,21 +8,25 @@ namespace ThemeEditor.Models
 {
     /// <summary>
     /// The settings that belong to the display a config runs on rather than to
-    /// its theme: which USB port it is on, which way up it is mounted and the
-    /// port of its VNC mirror. They are carried over when another theme is
-    /// applied. lcd4linux-theme follows the same rules, and the cases in
-    /// tests/display-settings check both.
+    /// its theme: which USB port it is on, which way up it is mounted, how bright
+    /// its light is and the port of its VNC mirror. They are carried over when
+    /// another theme is applied. lcd4linux-theme follows the same rules, and the
+    /// cases in tests/display-settings check both.
     /// </summary>
     /// <param name="Port">The DPF driver's Port, or null to leave the theme's.</param>
     /// <param name="Orientation">0 to 3, or null to leave the theme's.</param>
     /// <param name="VncPort">Port of the VNC mirror, or null when the config has none.</param>
-    public sealed record DisplaySettings(string? Port, int? Orientation, int? VncPort)
+    /// <param name="Backlight">0 (off) to 7, or null to leave the theme's.</param>
+    public sealed record DisplaySettings(string? Port, int? Orientation, int? VncPort, int? Backlight = null)
     {
         private const int DefaultVncPort = 5900;
         private const int LastPort = 65535;
+        public const int BrightestBacklight = 7;
 
         /// <summary>A quoted Port with nothing in it that needs escaping. Anything else is an expression.</summary>
         private static readonly Regex PlainPort = new(@"^(['""])([A-Za-z0-9:._/-]+)\1$", RegexOptions.Compiled);
+
+        private static readonly Regex VariableName = new(@"\A[A-Za-z_][A-Za-z0-9_]*\z", RegexOptions.Compiled);
 
         private static readonly Regex PhysicalPort = new(@"\Ausb:([1-9][0-9]{0,2})-([1-9][0-9]{0,2})(?:\.([1-9][0-9]{0,2})){0,6}\z", RegexOptions.Compiled);
 
@@ -46,13 +50,15 @@ namespace ThemeEditor.Models
             return new DisplaySettings(
                 dpf ? ReadPort(display!) : null,
                 dpf ? ReadOrientation(display!) : null,
-                vnc == null ? null : ReadNumber(vnc.Find("Port"), DefaultVncPort));
+                vnc == null ? null : ReadNumber(vnc.Find("Port"), DefaultVncPort),
+                dpf ? ReadBacklight(config, display!) : null);
         }
 
         /// <summary>
         /// Writes the settings into a theme. The orientation is kept only when the
         /// theme has the same shape, portrait or landscape, as it was drawn for that
-        /// shape. A VNC mirror avoids <paramref name="takenVncPorts"/>, the ports of
+        /// shape. A theme that works out its own backlight keeps doing that. A VNC
+        /// mirror avoids <paramref name="takenVncPorts"/>, the ports of
         /// the other displays.
         /// </summary>
         public void ApplyTo(Theme theme, IReadOnlyCollection<int> takenVncPorts)
@@ -64,6 +70,12 @@ namespace ThemeEditor.Models
                     Set(theme, display!, "Port", $"'{Port}'");
                 if (Orientation is { } mounted && ReadOrientation(display!) is { } drawn && mounted != drawn && mounted % 2 == drawn % 2)
                     Set(theme, display!, "Orientation", mounted.ToString(CultureInfo.InvariantCulture));
+                if (Backlight is { } light && ReadBacklight(theme, display!) is { } themeLight && light != themeLight)
+                {
+                    var number = light.ToString(CultureInfo.InvariantCulture);
+                    if (BacklightEntry(theme, display!) is { } entry) theme.Document.SetValue(entry, number);
+                    else theme.Document.AddEntry(display!, "Backlight", number);
+                }
             }
 
             if (VncMirror(theme) is { } vnc && ReadNumber(vnc.Find("Port"), DefaultVncPort) is { } themePort)
@@ -98,6 +110,22 @@ namespace ThemeEditor.Models
 
         private static int? ReadOrientation(ConfigSection display) =>
             ReadNumber(display.Find("Orientation"), 0) is { } value and <= 3 ? value : null;
+
+        private static int? ReadBacklight(Theme config, ConfigSection display) =>
+            ReadNumber(BacklightEntry(config, display), BrightestBacklight) is { } value and <= BrightestBacklight ? value : null;
+
+        /// <summary>
+        /// The entry with the number of the backlight: the display's own or, as in most
+        /// themes, the variable it names. lcd4linux tells upper and lower case apart in
+        /// the names of variables.
+        /// </summary>
+        private static ConfigEntry? BacklightEntry(Theme config, ConfigSection display)
+        {
+            var own = display.Find("Backlight");
+            if (own == null || !VariableName.IsMatch(own.Value)) return own;
+            var variable = config.Document.Root.SectionsOfType("Variables").Select(s => s.Find(own.Value)).LastOrDefault(v => v != null);
+            return variable?.Key == own.Value ? variable : own;
+        }
 
         /// <summary>A plain number, the default when there is no entry, or null for an expression.</summary>
         private static int? ReadNumber(ConfigEntry? entry, int missing)

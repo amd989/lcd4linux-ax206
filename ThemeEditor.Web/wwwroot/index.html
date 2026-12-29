@@ -32,6 +32,23 @@
         <img id="activePreview" alt="Preview of the live config" hidden>
         <p id="noConfig" class="muted" hidden>No config yet. Apply a theme below.</p>
       </div>
+      <label id="backlightRow" class="setting" hidden>
+        Backlight
+        <select id="backlight" data-edit title="How bright the display's light is. It stays the same when you apply another theme.">
+          <option value="7">7 (brightest)</option>
+          <option>6</option>
+          <option>5</option>
+          <option>4</option>
+          <option>3</option>
+          <option>2</option>
+          <option value="1">1 (dimmest)</option>
+          <option value="0">0 (off)</option>
+        </select>
+      </label>
+      <label id="orientationRow" class="setting" hidden>
+        Orientation
+        <select id="orientation" data-edit title="If the picture is upside down, choose the other one. To go between portrait and landscape, apply a theme with that shape."></select>
+      </label>
       <label class="level">
         Sample level for live readings
         <input id="level" type="range" min="0" max="100" value="65">

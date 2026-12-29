@@ -267,6 +267,208 @@ namespace ThemeEditor.Tests
         }
 
         [Fact]
+        public async Task TurningADisplayChangesOnlyItsOrientation()
+        {
+            WriteMain(ThemeText("SimpleBlue", "usb:1-5"));
+            WriteDisplay("front", ThemeText("SimpleGreen", "usb:1-6"));
+            using var client = Server("Command", settings: ("DisplayRestartCommand", "echo restarted {display}"));
+            (await client.PostAsJsonAsync("/api/active/apply?display=front", new { theme = "SimpleRed" })).EnsureSuccessStatusCode();
+            var before = File.ReadAllText(ConfigOf("front"));
+
+            using var response = await client.PutAsJsonAsync("/api/active/orientation?display=front", new { orientation = 3 });
+            response.EnsureSuccessStatusCode();
+            var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.True(result.GetProperty("restart").GetProperty("ok").GetBoolean());
+            Assert.Equal(before, File.ReadAllText(result.GetProperty("backup").GetString()!));
+
+            Assert.Equal(before.Replace("\n    Orientation 1", "\n    Orientation 3"), File.ReadAllText(ConfigOf("front")));
+            Assert.NotEqual(before, File.ReadAllText(ConfigOf("front")));
+            Assert.Equal(ThemeText("SimpleBlue", "usb:1-5"), File.ReadAllText(MainConfig));
+
+            var active = (await client.GetFromJsonAsync<JsonElement>("/api/status?display=front")).GetProperty("active");
+            Assert.Equal("SimpleRed", active.GetProperty("theme").GetString());
+            Assert.False(active.GetProperty("modified").GetBoolean());
+        }
+
+        [Fact]
+        public async Task TurningAnEditedThemeLeavesItMarkedAsEdited()
+        {
+            using var client = Server();
+            (await client.PostAsJsonAsync("/api/active/apply", new { theme = "SimpleRed" })).EnsureSuccessStatusCode();
+            File.SetLastWriteTimeUtc(Path.Combine(_etc, ".current-theme"), DateTime.UtcNow.AddHours(-1));
+
+            (await client.PutAsJsonAsync("/api/active/orientation", new { orientation = 3 })).EnsureSuccessStatusCode();
+            var active = (await client.GetFromJsonAsync<JsonElement>("/api/status")).GetProperty("active");
+            Assert.True(active.GetProperty("modified").GetBoolean());
+        }
+
+        [Fact]
+        public async Task ChoosingTheSameOrientationKeepsTheConfigAsItIs()
+        {
+            WriteMain(ThemeText("SimpleBlue"));
+            using var client = Server();
+            using var response = await client.PutAsJsonAsync("/api/active/orientation", new { orientation = 1 });
+            response.EnsureSuccessStatusCode();
+            Assert.Equal(ThemeText("SimpleBlue"), File.ReadAllText(MainConfig));
+            Assert.Empty(Directory.GetFiles(_etc, "*.bak.*"));
+        }
+
+        [Fact]
+        public async Task AConfigWithoutAnOrientationIsLandscape()
+        {
+            WriteMain("Display dpf {\n    Driver 'DPF'\n    Port 'usb0'\n}\nDisplay 'dpf'\n");
+            using var client = Server();
+            Assert.Equal(0, (await Orientation(client)).GetInt32());
+            (await client.PutAsJsonAsync("/api/active/orientation", new { orientation = 2 })).EnsureSuccessStatusCode();
+            Assert.Equal(2, (await Orientation(client)).GetInt32());
+        }
+
+        [Theory]
+        [InlineData("Driver 'DPF'\n    Orientation 3", 3)]
+        [InlineData("Driver 'DPF'\n    Orientation '1'", 1)]
+        [InlineData("Driver 'DPF'\n    Orientation 1+2", null)]
+        [InlineData("Driver 'DPF'\n    Orientation 7", null)]
+        [InlineData("Driver 'VNC'\n    Orientation 1", null)]
+        public async Task StatusTellsTheOrientationThatCanBeChanged(string display, int? expected)
+        {
+            WriteMain($"Display d {{\n    {display}\n}}\nDisplay 'd'\n");
+            using var client = Server();
+            var orientation = await Orientation(client);
+            Assert.Equal(expected, orientation.ValueKind == JsonValueKind.Null ? null : orientation.GetInt32());
+        }
+
+        [Theory]
+        [InlineData("Driver 'DPF'\n    Orientation 1", 0, "portrait")]
+        [InlineData("Driver 'DPF'\n    Orientation 0", 3, "landscape")]
+        [InlineData("Driver 'DPF'\n    Orientation 1", 5, "0 to 3")]
+        [InlineData("Driver 'DPF'\n    Orientation 1", -1, "0 to 3")]
+        [InlineData("Driver 'DPF'\n    Orientation 1+2", 1, "text")]
+        [InlineData("Driver 'VNC'", 2, "AX206")]
+        public async Task AnOrientationThatDoesNotFitIsRefused(string display, int orientation, string reason)
+        {
+            var config = $"Display d {{\n    {display}\n}}\nDisplay 'd'\n";
+            WriteMain(config);
+            using var client = Server();
+            using var response = await client.PutAsJsonAsync("/api/active/orientation", new { orientation });
+            Assert.Contains(reason, await Detail(response));
+            Assert.Equal(config, File.ReadAllText(MainConfig));
+        }
+
+        [Fact]
+        public async Task WithoutAConfigThereIsNoOrientation()
+        {
+            using var client = Server();
+            Assert.Equal(JsonValueKind.Null, (await Orientation(client)).ValueKind);
+            using var response = await client.PutAsJsonAsync("/api/active/orientation", new { orientation = 1 });
+            Assert.Contains("theme", await Detail(response));
+            Assert.False(File.Exists(MainConfig));
+        }
+
+        [Fact]
+        public async Task TurningADisplayNeedsThePassword()
+        {
+            WriteMain(ThemeText("SimpleBlue"));
+            using var client = Server(signedIn: false);
+            using var response = await client.PutAsJsonAsync("/api/active/orientation", new { orientation = 3 });
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+            Assert.Equal(ThemeText("SimpleBlue"), File.ReadAllText(MainConfig));
+        }
+
+        [Fact]
+        public async Task DimmingADisplayChangesOnlyItsBacklight()
+        {
+            WriteMain(ThemeText("SimpleBlue", "usb:1-5"));
+            WriteDisplay("front", ThemeText("SimpleGreen", "usb:1-6"));
+            using var client = Server("Command", settings: ("DisplayRestartCommand", "echo restarted {display}"));
+            (await client.PostAsJsonAsync("/api/active/apply?display=front", new { theme = "SimpleRed" })).EnsureSuccessStatusCode();
+            var before = File.ReadAllText(ConfigOf("front"));
+
+            using var response = await client.PutAsJsonAsync("/api/active/backlight?display=front", new { backlight = 2 });
+            response.EnsureSuccessStatusCode();
+            var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.True(result.GetProperty("restart").GetProperty("ok").GetBoolean());
+            Assert.Equal(before, File.ReadAllText(result.GetProperty("backup").GetString()!));
+
+            Assert.Equal(before.Replace("\n    backlight 7", "\n    backlight 2"), File.ReadAllText(ConfigOf("front")));
+            Assert.NotEqual(before, File.ReadAllText(ConfigOf("front")));
+            Assert.Equal(ThemeText("SimpleBlue", "usb:1-5"), File.ReadAllText(MainConfig));
+
+            var status = await client.GetFromJsonAsync<JsonElement>("/api/status?display=front");
+            Assert.Equal(2, status.GetProperty("backlight").GetInt32());
+            Assert.Equal("SimpleRed", status.GetProperty("active").GetProperty("theme").GetString());
+            Assert.False(status.GetProperty("active").GetProperty("modified").GetBoolean());
+        }
+
+        [Fact]
+        public async Task TheBacklightOutlivesTheTheme()
+        {
+            WriteMain(ThemeText("SimpleBlue"));
+            using var client = Server();
+            (await client.PutAsJsonAsync("/api/active/backlight", new { backlight = 0 })).EnsureSuccessStatusCode();
+            (await client.PostAsJsonAsync("/api/active/apply", new { theme = "Cyberdeck" })).EnsureSuccessStatusCode();
+            Assert.Equal(0, (await Status(client, "backlight")).GetInt32());
+        }
+
+        [Theory]
+        [InlineData("Driver 'DPF'", "", 7)]
+        [InlineData("Driver 'DPF'\n    Backlight 0", "", 0)]
+        [InlineData("Driver 'DPF'\n    Backlight '4'", "", 4)]
+        [InlineData("Driver 'DPF'\n    Backlight light", "light 5", 5)]
+        [InlineData("Driver 'DPF'\n    Backlight light", "light 2+3", null)]
+        [InlineData("Driver 'DPF'\n    Backlight light", "other 5", null)]
+        [InlineData("Driver 'DPF'\n    Backlight 2+3", "", null)]
+        [InlineData("Driver 'DPF'\n    Backlight 8", "", null)]
+        [InlineData("Driver 'VNC'\n    Backlight 3", "", null)]
+        public async Task StatusTellsTheBacklightThatCanBeChanged(string display, string variables, int? expected)
+        {
+            WriteMain($"Display d {{\n    {display}\n}}\nVariables {{\n    {variables}\n}}\nDisplay 'd'\n");
+            using var client = Server();
+            var backlight = await Status(client, "backlight");
+            Assert.Equal(expected, backlight.ValueKind == JsonValueKind.Null ? null : backlight.GetInt32());
+        }
+
+        [Theory]
+        [InlineData("Driver 'DPF'", 8, "0 to 7")]
+        [InlineData("Driver 'DPF'", -1, "0 to 7")]
+        [InlineData("Driver 'DPF'", null, "0 to 7")]
+        [InlineData("Driver 'DPF'\n    Backlight 2+3", 1, "text")]
+        [InlineData("Driver 'VNC'", 2, "AX206")]
+        public async Task ABacklightThatCannotBeSetIsRefused(string display, int? backlight, string reason)
+        {
+            var config = $"Display d {{\n    {display}\n}}\nDisplay 'd'\n";
+            WriteMain(config);
+            using var client = Server();
+            using var response = await client.PutAsJsonAsync("/api/active/backlight", new { backlight });
+            Assert.Contains(reason, await Detail(response));
+            Assert.Equal(config, File.ReadAllText(MainConfig));
+        }
+
+        [Fact]
+        public async Task WithoutAConfigThereIsNoBacklight()
+        {
+            using var client = Server();
+            Assert.Equal(JsonValueKind.Null, (await Status(client, "backlight")).ValueKind);
+            using var response = await client.PutAsJsonAsync("/api/active/backlight", new { backlight = 1 });
+            Assert.Contains("theme", await Detail(response));
+            Assert.False(File.Exists(MainConfig));
+        }
+
+        [Fact]
+        public async Task DimmingADisplayNeedsThePassword()
+        {
+            WriteMain(ThemeText("SimpleBlue"));
+            using var client = Server(signedIn: false);
+            using var response = await client.PutAsJsonAsync("/api/active/backlight", new { backlight = 3 });
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+            Assert.Equal(ThemeText("SimpleBlue"), File.ReadAllText(MainConfig));
+        }
+
+        private static Task<JsonElement> Orientation(HttpClient client) => Status(client, "orientation");
+
+        private static async Task<JsonElement> Status(HttpClient client, string setting) =>
+            (await client.GetFromJsonAsync<JsonElement>("/api/status")).GetProperty(setting);
+
+        [Fact]
         public async Task RunsOneProcessPerDisplay()
         {
             if (OperatingSystem.IsWindows()) return; // the stand-in for lcd4linux is a shell script
