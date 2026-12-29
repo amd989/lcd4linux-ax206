@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -467,6 +468,37 @@ namespace ThemeEditor.Tests
 
         private static async Task<JsonElement> Status(HttpClient client, string setting) =>
             (await client.GetFromJsonAsync<JsonElement>("/api/status")).GetProperty(setting);
+
+        [DllImport("libc", EntryPoint = "umask")]
+        private static extern uint SetUmask(uint mask);
+
+        /// <summary>lcd4linux runs the commands in a config as root, so nobody else may write next to it.</summary>
+        [Fact]
+        public async Task OnlyTheOwnerCanWriteToADisplayWithoutAUmask()
+        {
+            if (OperatingSystem.IsWindows()) return; // no permission bits
+
+            WriteMain(ThemeText("SimpleBlue", "usb:1-5"));
+            using var client = Server("Child");
+            var umask = SetUmask(0);
+            try
+            {
+                (await client.PostAsJsonAsync("/api/displays", new { name = "front", port = "usb:1-6", theme = "SimpleRed" })).EnsureSuccessStatusCode();
+            }
+            finally
+            {
+                SetUmask(umask);
+            }
+
+            const UnixFileMode privateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            const UnixFileMode readableFile = privateFile | UnixFileMode.GroupRead | UnixFileMode.OtherRead;
+            const UnixFileMode folder = readableFile | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
+            var front = Path.GetDirectoryName(ConfigOf("front"))!;
+            Assert.Equal(folder, File.GetUnixFileMode(Path.GetDirectoryName(front)!));
+            Assert.Equal(folder, File.GetUnixFileMode(front));
+            Assert.Equal(readableFile, File.GetUnixFileMode(Path.Combine(front, ".current-theme")));
+            Assert.Equal(privateFile, File.GetUnixFileMode(ConfigOf("front")));
+        }
 
         [Fact]
         public async Task RunsOneProcessPerDisplay()

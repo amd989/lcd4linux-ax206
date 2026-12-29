@@ -1,6 +1,14 @@
 #!/bin/sh
 set -e
 
+# Up to 0.19.0 the folders of added displays, and the files that name a theme,
+# could be writable by everyone. lcd4linux runs the commands in a config as
+# root, so only root may write there. Each folder is closed before looking
+# inside it, so that nobody can swap what is in there for a link meanwhile.
+if [ "$1" = configure ] && [ -d /etc/lcd4linux ]; then
+    find /etc/lcd4linux \( -type d -o -type f \) -perm -002 -exec chmod go-w {} \;
+fi
+
 #DEBHELPER#
 
 # debhelper restarts lcd4linux-ax206.service after an upgrade, but not the

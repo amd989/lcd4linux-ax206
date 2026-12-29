@@ -26,7 +26,8 @@ refused() { # <part of the reason> <method> <params>
     local out; out=$(rpc "$2" "$3") && { echo "accepted: $out"; return 1; }
     case "$out" in *"$1"*) ;; *) echo "$out" | head -3; return 1 ;; esac
 }
-deploy() { omv-salt deploy run --quiet lcd4linux >/tmp/deploy.out 2>&1 || { grep -B2 -A12 -E "Result: False|rror" /tmp/deploy.out | head -40; return 1; }; }
+# With a umask of 0, so that nothing relies on the one it is run with.
+deploy() { (umask 0; omv-salt deploy run --quiet lcd4linux) >/tmp/deploy.out 2>&1 || { grep -B2 -A12 -E "Result: False|rror" /tmp/deploy.out | head -40; return 1; }; }
 unchanged_by_deploy() { deploy; grep -E "changed=" /tmp/deploy.out && return 1; return 0; }
 # With several units, systemctl is content when one of them matches.
 running() { for unit; do systemctl is-active "$unit" || return 1; done; }
@@ -42,6 +43,9 @@ display() { # <uuid> <enable> <name> <port> <theme>
 uuid_of() { rpc getDisplayList '{"start":0,"limit":null,"sortfield":null,"sortdir":null}' | python3 -c 'import json,sys; print(next(d["uuid"] for d in json.load(sys.stdin)["data"] if d["name"] == sys.argv[1]))' "$1"; }
 listed() { rpc getDisplayList '{"start":0,"limit":null,"sortfield":null,"sortdir":null}' | python3 -c 'import json,sys; print(" ".join("%s:%s:%s:%s" % (d["name"], d["port"], d["current"], d["running"]) for d in json.load(sys.stdin)["data"]))'; }
 dashboard() { omv-rpc -u admin Services getStatus '{}' | python3 -c 'import json,sys; print(next("%s:%s" % (d["enabled"], d["running"]) for d in json.load(sys.stdin)["data"] if d["name"] == "lcd4linux"))'; }
+# lcd4linux runs the commands in a config as root, so only root may write there.
+only_root_writes() { find $etc ! -type l \( -perm /022 -o ! -user root \) -exec ls -ld {} + | tee /tmp/writable; test ! -s /tmp/writable; }
+modes() { stat -c %a "$@" | xargs; }
 same() { [ "$1" = "$2" ] || { echo "got:      $1"; echo "expected: $2"; return 1; }; }
 # A page below the settings page's address stops the settings page from loading
 # the saved settings, so that saving it would reset them.
@@ -70,8 +74,15 @@ check "and deployed" deploy
 sed -i 's/Orientation [0-9]/Orientation 3/' $etc/lcd4linux.conf
 echo "# customized" >> $etc/lcd4linux.conf
 cp -p $etc/lcd4linux.conf /tmp/before.conf
+# What versions 0.18.0 and 0.19.0 left of a display that was removed.
+mkdir -p $etc/displays/gone
+cp -p $etc/lcd4linux.conf $etc/displays/gone/lcd4linux.conf.bak.1
+chmod 777 $etc/displays $etc/displays/gone
+chmod 666 $etc/.current-theme $etc/.omv-theme
 section > /tmp/before.xml
 check "the new version installs" install_debs "$new"
+check "only root can write to the configs after it" only_root_writes
+check "folders are 755 and markers 644" same "$(modes $etc/displays $etc/displays/gone $etc/.current-theme $etc/.omv-theme)" "755 755 644 644"
 section | sed -e 's|<displays/>||' -e 's|<port></port>||; s|<port/>||' | tr -d '\n ' > /tmp/after.txt
 check "the saved settings are the same" same "$(cat /tmp/after.txt)" "$(tr -d '\n ' < /tmp/before.xml)"
 check "an empty list of displays was added" test "$(xmlstarlet sel -t -v 'count(/config/services/lcd4linux/displays)' /etc/openmediavault/config.xml)" = 1
@@ -94,6 +105,8 @@ check "the first display is on its port" same "$(lcd4linux-theme port)" usb:1-5
 check "and is otherwise as it was" test "$(diff $etc/lcd4linux.conf /tmp/before.conf | grep -c '^<')" = 1
 check "the new display is on its port" same "$(lcd4linux-theme port --display front)" usb:1-6
 check "both run" running $main $main@front
+check "only root can write to its folder" only_root_writes
+check "its folder is 755 and its markers 644" same "$(modes $etc/displays $etc/displays/front $etc/displays/front/.current-theme $etc/displays/front/.omv-theme)" "755 755 644 644"
 check "the dashboard shows them running" same "$(dashboard)" True:True
 systemctl stop $main@front
 check "and not when one has stopped" same "$(dashboard)" True:False
@@ -127,6 +140,7 @@ check "a new theme and port are saved" rpc setDisplay "$(display "$front" true f
 check "its old port is free only once that is applied" refused "front" setSettings "$(settings true SimpleBlue usb:1-6)"
 check "applying works" deploy
 check "the port changed" same "$(lcd4linux-theme port --display front)" usb:1-7
+check "only root can write to the configs" only_root_writes
 check "the theme changed" same "$(cat $etc/displays/front/.current-theme)" SimpleRed
 check "the edited config was backed up" bash -c "grep -l '# edited' $etc/displays/front/lcd4linux.conf.bak.*"
 check "the first display can take the old port" rpc setSettings "$(settings true SimpleBlue usb:1-6)"
