@@ -529,6 +529,17 @@ namespace ThemeEditor.Models
             };
         }
 
+        /// <summary>
+        /// True when an entry with this value reads back as the same single
+        /// entry, rather than as a comment, a block or more than one line.
+        /// </summary>
+        public static bool IsValue(string value)
+        {
+            if (value.AsSpan().IndexOfAny('\n', '\r', '\0') >= 0) return false;
+            var line = ParseLine("key " + value);
+            return line.Kind == ConfigLineKind.Entry && line.Value == value.Trim();
+        }
+
         /// <summary>Position of a '#' comment outside quotes, or -1.</summary>
         private static int FindCommentStart(string s)
         {

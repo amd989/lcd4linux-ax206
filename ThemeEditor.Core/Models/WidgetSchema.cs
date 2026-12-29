@@ -41,7 +41,7 @@ namespace ThemeEditor.Models
         private static readonly PropertyDefinition[] Common =
         {
             new("update", PropertyKind.Text, "100", "Redraw interval in milliseconds; 0 draws once. Often a variable such as tick."),
-            new("reload", PropertyKind.Boolean, "0", "Re-evaluate size, font and file on every update."),
+            new("reload", PropertyKind.Boolean, "0", "Needed for text and images that change: without it they are drawn once, whatever update says. Other widgets ignore it."),
             new("visible", PropertyKind.Boolean, "1", "Expression; when 0 the area is painted with the display background."),
             new("inverted", PropertyKind.Boolean, "0", "Invert the widget's colors."),
             new("center", PropertyKind.Boolean, "0", "Center horizontally on the display, ignoring the column."),

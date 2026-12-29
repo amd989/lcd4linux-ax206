@@ -78,6 +78,14 @@ namespace ThemeEditor.Models
         public string? FilePath { get; set; }
         public string WorkspaceRoot { get; }
         public bool HasBom { get; }
+
+        /// <summary>
+        /// Finds the files a config names, instead of looking them up as
+        /// lcd4linux would. A server that renders configs it didn't write uses
+        /// this to keep reads inside its own folders.
+        /// </summary>
+        public Func<string, string?>? FileResolver { get; init; }
+
         public List<LayoutPlacement> Placements { get; } = new();
 
         /// <summary>
@@ -128,8 +136,8 @@ namespace ThemeEditor.Models
         /// A theme with new text that saves like this one: same file, workspace,
         /// byte order mark and encoding (a Latin-1 file stays Latin-1).
         /// </summary>
-        public Theme WithText(string text) =>
-            new(ConfigDocument.Parse(text), FilePath, WorkspaceRoot, HasBom) { Encoding = Encoding };
+        public Theme WithText(string text, Func<string, string?>? fileResolver = null) =>
+            new(ConfigDocument.Parse(text), FilePath, WorkspaceRoot, HasBom) { Encoding = Encoding, FileResolver = fileResolver ?? FileResolver };
 
         /// <summary>
         /// The bytes <see cref="Save"/> writes. Throws EncoderFallbackException for a
@@ -198,6 +206,7 @@ namespace ThemeEditor.Models
         public string? ResolvePath(string relative)
         {
             if (string.IsNullOrWhiteSpace(relative)) return null;
+            if (FileResolver != null) return FileResolver(relative);
             if (Path.IsPathRooted(relative) && File.Exists(relative)) return relative;
 
             var candidate = Path.Combine(WorkspaceRoot, relative);

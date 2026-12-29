@@ -329,6 +329,8 @@ Then open `http://<host>:8080`. Settings are environment variables:
 | `ThemeEditor__DisplayRestartCommand` | `systemctl restart lcd4linux-ax206@{display}` | The same for an added display; `{display}` stands for its name. |
 | `ThemeEditor__DataDir` | `/usr/share/lcd4linux` | lcd4linux's working directory, holding `themes/` and `fonts/`. |
 | `ThemeEditor__ConfigFile` | `/etc/lcd4linux/lcd4linux.conf` | The config the first display runs. Added displays have theirs in `displays/` next to it. |
+| `ThemeEditor__Mcp` | `false` | `true` lets [MCP clients](#making-themes-with-claude) make themes at `/mcp`. Needs the password. |
+| `ThemeEditor__PicturesDir` | none | A folder MCP clients may import pictures from. |
 
 Theme configs can run shell commands through `exec()`, so anyone who can save the config can run commands as root on the machine. Use a strong password and keep the port on your local network, or put it behind your NAS's reverse proxy. Outside Docker the server listens on `localhost:5000` unless you set `ASPNETCORE_URLS`.
 
@@ -359,6 +361,61 @@ It adds Services > LCD4Linux, where you can:
 - read the display and theme editor logs under Diagnostics > Logs.
 
 To add a second display, choose the first one's USB port on that page and save, then open More displays and create one with a name, a port and a theme. Apply the changes as usual. The table lists the displays added there. To manage one you added with `lcd4linux-theme`, create it with the same name; its config is backed up if the theme you choose differs. Deleting a display keeps a backup of its config in `/etc/lcd4linux/displays/`.
+
+## Making themes with Claude
+
+[`ThemeEditor.Mcp/`](ThemeEditor.Mcp/) is an [MCP](https://modelcontextprotocol.io) server that lets Claude, or any other MCP client, make themes. It can start a theme or copy one, draw a background, add and arrange widgets, look at a preview drawn by the same renderer as the editor, fix what is cut off or overlaps, and save the result to `themes/`. Ask for something like "make a portrait theme for my NAS with four drives, in dark green".
+
+It isn't in the packages yet, so build it from a checkout. You need the .NET 10 SDK:
+
+```bash
+dotnet build ThemeEditor.Mcp -c Release
+```
+
+**Claude Code:** register it with full paths, so it works from any folder:
+
+```bash
+claude mcp add --scope user lcd4linux-themes -- dotnet /path/to/lcd4linux-ax206/ThemeEditor.Mcp/bin/Release/net10.0/ThemeEditor.Mcp.dll --data-dir /path/to/lcd4linux-ax206
+```
+
+**Claude Desktop:** open Settings > Developer > Edit Config, add this to `claude_desktop_config.json` and restart Claude Desktop. On Windows, write the paths with forward slashes or double backslashes.
+
+```json
+{
+  "mcpServers": {
+    "lcd4linux-themes": {
+      "command": "dotnet",
+      "args": [
+        "/path/to/lcd4linux-ax206/ThemeEditor.Mcp/bin/Release/net10.0/ThemeEditor.Mcp.dll",
+        "--data-dir", "/path/to/lcd4linux-ax206",
+        "--pictures", "/path/to/pictures"
+      ]
+    }
+  }
+}
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--data-dir` | the nearest folder with `themes/` and `fonts/`, going up from the current one | Where themes are read from and saved to. |
+| `--pictures` | none | The only folder pictures can be imported from. Leave it out if you don't want that. |
+
+### On a server, over HTTP
+
+The [web UI](#web-ui-and-docker) can serve the same tools, so themes end up on the machine with the display. It is off until you set `ThemeEditor__Mcp=true`, and it needs `ThemeEditor__Password`:
+
+```bash
+claude mcp add --transport http lcd4linux-themes http://<host>:8080/mcp --header "Authorization: Bearer <password>"
+```
+
+The password then travels with every request, so keep this on your local network or behind a reverse proxy with HTTPS. Everyone who uses the endpoint shares the same unsaved themes. In Docker, saved themes are lost with the container unless you add `-v lcd4linux-themes:/usr/share/lcd4linux/themes`. Docker fills that volume from the image only once, so it won't get themes added by later versions.
+
+### What it can and can't do
+
+- It reads and writes only inside `themes/` and `fonts/`, plus the import folder if you set one. Paths and links that lead elsewhere are refused.
+- Changes stay in memory until the theme is saved, and replacing an existing theme takes an explicit `overwrite`. Lines that weren't edited keep their exact bytes.
+- It never runs the commands in a theme. Previews show a made-up level for every reading.
+- It never applies a theme. Do that yourself with `lcd4linux-theme apply` or the web UI, after reading the commands listed when the theme was saved: lcd4linux runs whatever is in `exec()`, usually as root.
 
 ## Themes
 

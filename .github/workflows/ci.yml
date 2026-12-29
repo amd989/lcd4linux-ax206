@@ -240,6 +240,11 @@ jobs:
         if: matrix.rid == 'linux-x64' || matrix.rid == 'win-x64'
         run: dotnet test ThemeEditor.Tests/ThemeEditor.Tests.csproj
 
+      # The tests above drive the debug build over stdio. This is the one the README tells people to use.
+      - name: Build the MCP server
+        if: matrix.rid == 'linux-x64' || matrix.rid == 'win-x64'
+        run: dotnet build ThemeEditor.Mcp/ThemeEditor.Mcp.csproj -c Release
+
       - name: Restore
         run: dotnet restore ThemeEditor/ThemeEditor.csproj -r ${{ matrix.rid }}
 
@@ -325,7 +330,7 @@ jobs:
       - name: Smoke test
         run: |
           set -euo pipefail
-          docker run -d --name lcd4linux -p 8080:8080 -e ThemeEditor__Password=ci-password lcd4linux-ax206:ci
+          docker run -d --name lcd4linux -p 8080:8080 -e ThemeEditor__Password=ci-password -e ThemeEditor__Mcp=true lcd4linux-ax206:ci
           trap 'docker logs lcd4linux' EXIT
           for _ in $(seq 30); do curl -fsS http://localhost:8080/api/status > status.json && break; sleep 1; done
           jq -e '.editing == true and .daemon.mode == "child"' status.json
@@ -335,6 +340,18 @@ jobs:
 
           # Editing needs the password.
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:8080/api/daemon/restart)" = 401
+
+          # So do the MCP tools. Drawing needs the native library, so make a theme, and check it isn't applied.
+          mcp() {
+            curl -sS -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' "$@" http://localhost:8080/mcp
+          }
+          test "$(mcp -o /dev/null -w '%{http_code}' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')" = 401
+          mcp -H 'Authorization: Bearer ci-password' \
+            -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_theme","arguments":{"name":"FromCi"}}}' | grep '"image/png"' > /dev/null
+          mcp -H 'Authorization: Bearer ci-password' \
+            -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"save_theme","arguments":{"name":"FromCi"}}}' | grep 'Saved FromCi' > /dev/null
+          docker exec lcd4linux test -f /usr/share/lcd4linux/themes/FromCi/dpf_fromci.conf
+          docker exec lcd4linux test ! -e /etc/lcd4linux/.current-theme
 
           curl -fsS -u admin:ci-password -H 'Content-Type: application/json' \
             -d '{"theme":"Cyberdeck"}' http://localhost:8080/api/active/apply | jq -e '.theme == "Cyberdeck"'

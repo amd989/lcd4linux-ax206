@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The MCP tools that let Claude, or any MCP client, make themes: start one,
+    add and arrange widgets, look at a preview and save it. Hosted by
+    ThemeEditor.Mcp over stdio and, when turned on, by ThemeEditor.Web over HTTP.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>ThemeEditor.Mcp</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ThemeEditor.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ThemeEditor.Core\ThemeEditor.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 2.5.0 brings Microsoft.Extensions 11, which would end up next to ASP.NET Core 10 in ThemeEditor.Web. -->
+    <PackageReference Include="ModelContextProtocol" Version="2.4.1" />
+  </ItemGroup>
+</Project>

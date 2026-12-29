@@ -1,5 +1,6 @@
 using System.Reflection;
 using Microsoft.AspNetCore.Http.HttpResults;
+using ThemeEditor.Models;
 using ThemeEditor.Web;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -25,12 +26,16 @@ switch (options.Daemon)
         break;
 }
 
+if (options.Mcp) McpEndpoint.AddServices(builder.Services, options);
+
 var app = builder.Build();
 
 app.Logger.LogInformation("Themes from {ThemesDir}, live config {ConfigFile}, daemon mode {Mode}",
     options.ThemesDir, options.ConfigFile, options.Daemon);
 if (!options.EditingEnabled)
     app.Logger.LogWarning("No password is set (ThemeEditor__Password), so the server is read-only");
+if (options.Mcp)
+    app.Logger.LogInformation("MCP clients can make themes at {Path}, with the password", McpEndpoint.Path);
 
 app.Use(async (context, next) =>
 {
@@ -206,6 +211,8 @@ edit.MapGet("/editor/files", () => EditorApi.Files(options.DataDir));
 edit.MapPost("/daemon/restart", (Selected selected, IDaemonControl daemon, CancellationToken ct) => daemon.RestartAsync(selected.Display, ct));
 
 edit.MapGet("/daemon/log", (Selected selected, IDaemonControl daemon) => daemon.RecentOutput(selected.Display));
+
+if (options.Mcp) McpEndpoint.Map(app, options);
 
 app.Run();
 
