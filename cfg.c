@@ -452,42 +452,43 @@ int cfg_number(const char *section, const char *key, const int defval, const int
 }
 
 
-static int cfg_check_source(const char *file)
+static int cfg_check_source(const char *file, FILE * stream)
 {
-    /* as passwords and commands are stored in the config file,
-     * we will check that:
-     * - file is a normal file (or /dev/null)
-     * - file owner is owner of program
-     * - file is not accessible by group
-     * - file is not accessible by other
+    /* as commands are stored in the config file, whoever controls it
+     * controls the user we run as, which is usually root. So we check that:
+     * - file owner is root or the owner of program
+     * - file is not writable by group
+     * - file is not writable by other
+     * Being readable is fine: packages install the config as 0644.
+     *
+     * We look at the opened file, so that nobody can replace it between
+     * the check and the reading. For a symlink this is its target.
      */
 
     struct stat stbuf;
-    uid_t uid, gid;
+    uid_t uid;
     int error;
 
     uid = geteuid();
-    gid = getegid();
 
-    if (stat(file, &stbuf) == -1) {
-        error("stat(%s) failed: %s", file, strerror(errno));
+    if (fstat(fileno(stream), &stbuf) == -1) {
+        error("fstat(%s) failed: %s", file, strerror(errno));
         return -1;
     }
+
+    /* everybody can write to /dev/null, but it is always empty */
     if (S_ISCHR(stbuf.st_mode) && strcmp(file, "/dev/null") == 0)
         return 0;
 
     error = 0;
-    if (!S_ISREG(stbuf.st_mode)) {
-        error("security error: '%s' is not a regular file", file);
-        error = -1;
-    }
-    if (stbuf.st_uid != uid || stbuf.st_gid != gid) {
-        error("security error: owner and/or group of '%s' don't match", file);
+    if (stbuf.st_uid != 0 && stbuf.st_uid != uid) {
+        error("security error: '%s' belongs to uid %lu. Use chown to give it to root or to uid %lu, which runs lcd4linux", file,
+              (unsigned long) stbuf.st_uid, (unsigned long) uid);
         error = -1;
     }
 #if ! defined(__CYGWIN__)
-    if (stbuf.st_mode & S_IRWXG || stbuf.st_mode & S_IRWXO) {
-        error("security error: group or other have access to '%s'", file);
+    if (stbuf.st_mode & (S_IWGRP | S_IWOTH)) {
+        error("security error: group or others can write to '%s'. Use chmod go-w to prevent that", file);
         error = -1;
     }
 #endif
@@ -507,6 +508,11 @@ static int cfg_read(const char *file)
     stream = fopen(file, "r");
     if (stream == NULL) {
         error("open(%s) failed: %s", file, strerror(errno));
+        return -1;
+    }
+
+    if (cfg_check_source(file, stream) == -1) {
+        fclose(stream);
         return -1;
     }
 
@@ -662,10 +668,6 @@ static void cfg_dump(void)
 
 int cfg_init(const char *file)
 {
-//    if (cfg_check_source(file) == -1) {
-//      return -1;
-//    }
-
     if (cfg_read(file) < 0)
         return -1;
 

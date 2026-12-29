@@ -100,6 +100,10 @@ jobs:
       - name: Test choosing a display by its Port setting
         run: sh tests/dpf-ports.sh ./lcd4linux
 
+      # As root, to include configs that belong to other users.
+      - name: Test refusing a config that others control
+        run: sudo sh tests/config-owner.sh ./lcd4linux
+
       - name: Test lcd4linux-theme
         run: sh tests/lcd4linux-theme.sh
 

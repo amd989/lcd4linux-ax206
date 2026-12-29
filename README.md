@@ -199,6 +199,19 @@ Config file information
 
 The best documentation on the configuration file is at [The unofficial LCD4Linux Wiki](https://wiki.lcd4linux.tk/doku.php/start). Full documentation for features specific to this fork is on the [AX206 fork wiki](https://github.com/amd989/lcd4linux-ax206/wiki/ax206_features). Brief summaries are below.
 
+## Who can change the config
+
+A config can run commands with `exec()`, and lcd4linux usually runs as root. So it only loads a config that belongs to root or to the user running it, and that group and others can't write to. Otherwise it stops with a `security error` that says what is wrong. A config that others can only read is fine, but keep one with passwords in it private (`chmod 600`).
+
+If your config is refused, look at what is in it first, as somebody else may have changed it. Then fix it:
+
+```bash
+sudo chown root /etc/lcd4linux/lcd4linux.conf
+sudo chmod go-w /etc/lcd4linux/lcd4linux.conf
+```
+
+For a symlink, the file it points to counts. `sudo ./lcd4linux` also refuses a config in your home directory, since that one belongs to you: run lcd4linux as yourself, or give root a copy with `sudo install -m 600 my.conf /etc/lcd4linux/lcd4linux.conf`.
+
 ## Display settings
 
 A `brightness` setting (0–100) has been added alongside `backlight` for smooth dimming without flicker. A `LCD::brightness` plugin mirrors `LCD::backlight` for runtime adjustment via a Timer widget.
@@ -322,6 +335,8 @@ docker run -d --name lcd4linux --restart unless-stopped \
   -v lcd4linux-config:/etc/lcd4linux \
   lcd4linux-ax206
 ```
+
+To keep the config in a folder of the host instead, use `-v /path/to/folder:/etc/lcd4linux`. A config you put there yourself must belong to root and not be writable by others, or lcd4linux [refuses it](#who-can-change-the-config). On a share that can't store owners and permissions, use the volume.
 
 Then open `http://<host>:8080`. Settings are environment variables:
 

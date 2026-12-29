@@ -151,8 +151,8 @@ namespace ThemeEditor.Models
         /// <summary>
         /// Saves atomically. When <paramref name="filePath"/> is a symlink (such as
         /// /etc/lcd4linux.conf pointing into themes/) the link's target is written,
-        /// and on Unix the file keeps its permission bits, since lcd4linux refuses a
-        /// config that group or others can read.
+        /// and on Unix the file keeps its permission bits: a config can hold passwords,
+        /// and lcd4linux refuses one that group or others can write to.
         /// </summary>
         public void Save(string filePath)
         {
