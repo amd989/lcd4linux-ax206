@@ -156,7 +156,7 @@ public sealed class ActiveConfig(EditorOptions options, DisplayCatalog displays,
             }
             else
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(display.ConfigFile)!);
+                CreateFolder(Path.GetDirectoryName(display.ConfigFile)!);
                 Theme.FromText(text, options.DataDir).Save(display.ConfigFile);
                 MakeOwnerOnly(display.ConfigFile);
             }
@@ -173,7 +173,7 @@ public sealed class ActiveConfig(EditorOptions options, DisplayCatalog displays,
 
         var backup = await InstallAsync(display, incoming, cancellationToken);
         // Written after the config so it is not older than it, which would read as "modified".
-        await File.WriteAllTextAsync(display.MarkerFile, theme.Name + "\n", cancellationToken);
+        await WriteAsync(display.MarkerFile, Encoding.UTF8.GetBytes(theme.Name + "\n"), OwnerWrites, cancellationToken);
         return backup;
     }
 
@@ -218,12 +218,11 @@ public sealed class ActiveConfig(EditorOptions options, DisplayCatalog displays,
             !(await File.ReadAllBytesAsync(display.ConfigFile, cancellationToken)).AsSpan().SequenceEqual(bytes))
             backup = Backup(display);
 
-        Directory.CreateDirectory(Path.GetDirectoryName(display.ConfigFile)!);
+        CreateFolder(Path.GetDirectoryName(display.ConfigFile)!);
         var temp = TempPathFor(display.ConfigFile);
         try
         {
-            await File.WriteAllBytesAsync(temp, bytes, cancellationToken);
-            MakeOwnerOnly(temp);
+            await WriteAsync(temp, bytes, OwnerOnly, cancellationToken);
             File.Move(temp, display.ConfigFile, overwrite: true);
         }
         catch
@@ -257,10 +256,34 @@ public sealed class ActiveConfig(EditorOptions options, DisplayCatalog displays,
     private static string TempPathFor(string target) =>
         Path.Combine(Path.GetDirectoryName(target) ?? ".", "." + Path.GetFileName(target) + "." + Path.GetRandomFileName() + ".tmp");
 
+    // lcd4linux runs the commands in a config as root, so what is made here says who
+    // can write to it, rather than leaving that to the umask.
+    private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+    private const UnixFileMode OwnerWrites = OwnerOnly | UnixFileMode.GroupRead | UnixFileMode.OtherRead;
+    private const UnixFileMode Folder = OwnerWrites | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
+
     private static void MakeOwnerOnly(string path)
     {
-        if (!OperatingSystem.IsWindows())
-            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, OwnerOnly);
+    }
+
+    /// <summary>Creates a folder where it is missing, and those above it, that only its owner can write to.</summary>
+    private static void CreateFolder(string path)
+    {
+        if (path.Length == 0 || Directory.Exists(path)) return;
+        // One by one, as the mode only goes for the last folder of the path.
+        if (Path.GetDirectoryName(path) is { } parent) CreateFolder(parent);
+        if (OperatingSystem.IsWindows()) Directory.CreateDirectory(path);
+        else Directory.CreateDirectory(path, Folder);
+    }
+
+    /// <summary>Writes a file, which gets this mode when it is new.</summary>
+    private static async Task WriteAsync(string path, byte[] bytes, UnixFileMode mode, CancellationToken cancellationToken)
+    {
+        var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = mode;
+        await using var file = new FileStream(path, options);
+        await file.WriteAsync(bytes, cancellationToken);
     }
 
     private static void TryDelete(string path)

@@ -2,6 +2,10 @@
 # lcd4linux-theme — theme manager for lcd4linux-ax206
 set -e
 
+# lcd4linux runs the commands in a config as root, so only root may write to
+# the folders made here, even when the caller has no umask.
+umask 022
+
 VERSION="1.1.0"
 
 # OS-specific configuration
