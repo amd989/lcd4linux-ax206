@@ -68,6 +68,7 @@ api.MapGet("/status", (Selected selected, DisplayCatalog displays, ActiveConfig 
     display = selected.Display.Name,
     active = active.Status(selected.Display),
     orientation = active.Orientation(selected.Display),
+    backlight = active.Backlight(selected.Display),
     daemon = daemon.State(selected.Display),
     displays = displays.List().Select(d => new { d.Name, Port = active.Port(d) }),
     connected = displays.ConnectedPorts(),
@@ -132,17 +133,31 @@ edit.MapPost("/active/apply", async Task<Results<Ok<ApplyResult>, NotFound<strin
     }
 });
 
-edit.MapPut("/active/orientation", async Task<Results<Ok<OrientationResult>, ProblemHttpResult>> (
+edit.MapPut("/active/orientation", async Task<Results<Ok<SettingResult>, ProblemHttpResult>> (
     OrientationRequest request, Selected selected, ActiveConfig active, IDaemonControl daemon, CancellationToken ct) =>
 {
     try
     {
         var backup = await active.SetOrientationAsync(selected.Display, request.Orientation, ct);
-        return TypedResults.Ok(new OrientationResult(backup, await daemon.RestartAsync(selected.Display, ct)));
+        return TypedResults.Ok(new SettingResult(backup, await daemon.RestartAsync(selected.Display, ct)));
     }
     catch (DisplayException ex)
     {
         return TypedResults.Problem(statusCode: 400, title: "Can't change the orientation", detail: ex.Message);
+    }
+});
+
+edit.MapPut("/active/backlight", async Task<Results<Ok<SettingResult>, ProblemHttpResult>> (
+    BacklightRequest request, Selected selected, ActiveConfig active, IDaemonControl daemon, CancellationToken ct) =>
+{
+    try
+    {
+        var backup = await active.SetBacklightAsync(selected.Display, request.Backlight, ct);
+        return TypedResults.Ok(new SettingResult(backup, await daemon.RestartAsync(selected.Display, ct)));
+    }
+    catch (DisplayException ex)
+    {
+        return TypedResults.Problem(statusCode: 400, title: "Can't change the backlight", detail: ex.Message);
     }
 });
 
@@ -242,7 +257,9 @@ internal sealed record ApplyResult(string Theme, string? Backup, RestartResult R
 
 internal sealed record OrientationRequest(int? Orientation);
 
-internal sealed record OrientationResult(string? Backup, RestartResult Restart);
+internal sealed record BacklightRequest(int? Backlight);
+
+internal sealed record SettingResult(string? Backup, RestartResult Restart);
 
 internal sealed record SaveRequest(string Text, bool Restart);
 

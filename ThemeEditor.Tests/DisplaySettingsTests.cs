@@ -48,14 +48,15 @@ namespace ThemeEditor.Tests
         {
             var path = Path.Combine(ConfigDocumentTests.RepoRoot, relativePath);
             var theme = Load(path);
-            new DisplaySettings("usb:1-6", 3, null).ApplyTo(theme, Array.Empty<int>());
+            new DisplaySettings("usb:1-6", 3, null, 2).ApplyTo(theme, Array.Empty<int>());
 
             var before = File.ReadAllText(path).Split('\n');
             var after = theme.Document.ToText().Split('\n');
             Assert.Equal(before.Length, after.Length);
             var changed = before.Zip(after).Where(p => p.First != p.Second).Select(p => Regex.Replace(p.Second.Trim(), @"\s+", " ")).ToList();
             Assert.Contains("Port 'usb:1-6'", changed);
-            Assert.All(changed, line => Assert.Contains(line, new[] { "Port 'usb:1-6'", "Orientation 3" }));
+            Assert.Contains(changed, line => line is "backlight 2" or "Backlight 2");
+            Assert.All(changed, line => Assert.Contains(line, new[] { "Port 'usb:1-6'", "Orientation 3", "backlight 2", "Backlight 2" }));
         }
 
         [Theory]

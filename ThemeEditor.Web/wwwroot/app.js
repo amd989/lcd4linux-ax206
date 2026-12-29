@@ -119,6 +119,8 @@ async function refreshStatus() {
   $("activePreview").hidden = !active.exists;
   if (active.exists) refreshActivePreview();
   showOrientation(status.orientation);
+  $("backlightRow").hidden = status.backlight === null;
+  if (status.backlight !== null) $("backlight").value = status.backlight;
 
   updateEditControls();
   markActiveTheme();
@@ -141,12 +143,13 @@ function showOrientation(orientation) {
   picker.value = orientation;
 }
 
-async function setOrientation() {
+/** Changes one setting of the display, named like its picker, and restarts it. */
+async function setSetting(name, label) {
   try {
     // Saving the open text afterwards would undo this.
     if (!$("editor").hidden) throw new Error("Save or cancel your changes to the text first.");
-    const result = await api("/active/orientation", { method: "PUT", body: { orientation: Number($("orientation").value) } });
-    say(`Orientation changed. ${result.restart.message}` + (result.backup ? ` Previous config saved as ${result.backup}.` : ""),
+    const result = await api("/active/" + name, { method: "PUT", body: { [name]: Number($(name).value) } });
+    say(`${label} changed. ${result.restart.message}` + (result.backup ? ` Previous config saved as ${result.backup}.` : ""),
         !result.restart.ok);
   } finally {
     await refreshStatus(); // shows what the config has, also when it wasn't changed
@@ -375,7 +378,8 @@ function wire() {
   $("addForm").addEventListener("submit", addDisplay);
   $("cancelAdd").addEventListener("click", () => $("addDialog").close());
   $("removeDisplay").addEventListener("click", () => attempt(removeDisplay));
-  $("orientation").addEventListener("change", () => attempt(setOrientation));
+  $("orientation").addEventListener("change", () => attempt(() => setSetting("orientation", "Orientation")));
+  $("backlight").addEventListener("change", () => attempt(() => setSetting("backlight", "Backlight")));
   $("restart").addEventListener("click", () => attempt(restartDaemon));
   $("editConfig").addEventListener("click", () => attempt(openEditor));
   $("save").addEventListener("click", () => attempt(() => saveSource(true)));

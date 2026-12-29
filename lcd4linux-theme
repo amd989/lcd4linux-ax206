@@ -91,17 +91,17 @@ config_of() {
 # the cases in tests/display-settings check both.
 #
 #   display_settings read <config>
-#       Prints "<port> <orientation> <VNC port> <dpf|other>". A "-" is a setting
-#       that is missing or is an expression.
-#   display_settings write <config> <port> <orientation> <VNC port> <taken VNC ports>
+#       Prints "<port> <orientation> <VNC port> <backlight> <dpf|other>". A "-"
+#       is a setting that is missing or is an expression.
+#   display_settings write <config> <port> <orientation> <VNC port> <backlight> <taken VNC ports>
 #       Prints the config with those settings; "-" leaves the config's own.
 display_settings() {
     # awk always ends its output with a newline, which the file may not do.
     final_newline=yes
     [ -z "$(tail -c 1 "$2")" ] || final_newline=no
 
-    LC_ALL=C awk -v mode="$1" -v port="${3:--}" -v orientation="${4:--}" -v vnc="${5:--}" -v taken="${6:-}" \
-        -v final_newline=$final_newline '
+    LC_ALL=C awk -v mode="$1" -v port="${3:--}" -v orientation="${4:--}" -v vnc="${5:--}" -v backlight="${6:--}" \
+        -v taken="${7:-}" -v final_newline=$final_newline '
         function unquote(v,  n, q) {
             n = length(v); q = substr(v, 1, 1)
             return n >= 2 && (q == "\047" || q == "\"") && substr(v, n) == q ? substr(v, 2, n - 2) : v
@@ -157,6 +157,19 @@ display_settings() {
         }
         function read_orientation(d,  v) { v = number(d, "orientation", 0); return v != "-" && v <= 3 ? v : "-" }
 
+        # Points light_in and light_key at the entry with the number of the
+        # backlight: the one of the display or, as in most themes, the variable
+        # it names. lcd4linux tells upper and lower case apart in those names.
+        function find_backlight(d,  v) {
+            light_in = d; light_key = "Backlight"; v = value[d, "backlight"]
+            if (v ~ /^[A-Za-z_][A-Za-z0-9_]*$/ && spelled["variables", tolower(v)] == v) { light_in = "variables"; light_key = v }
+        }
+        function read_backlight(d,  v) {
+            find_backlight(d)
+            v = number(light_in, tolower(light_key), 7)
+            return v != "-" && v <= 7 ? v : "-"
+        }
+
         # Changes an entry in place, or adds it in line with the last one.
         function set(d, entry, v,  i, column, pad, cr) {
             if ((d, tolower(entry)) in at_line) {
@@ -179,8 +192,9 @@ display_settings() {
             kind = parse($0)
             if (kind == "open") {
                 if (depth++ == 0) {
-                    current = tolower(key) == "display" ? ++displays : 0
-                    if (current) name[current] = tolower(unquote(val))
+                    current = 0
+                    if (tolower(key) == "display") { current = ++displays; name[current] = tolower(unquote(val)) }
+                    else if (tolower(key) == "variables") current = "variables"
                 }
             } else if (kind == "close") {
                 if (depth > 0 && --depth == 0 && current) { closed_at[NR] = current; current = 0 }
@@ -189,6 +203,7 @@ display_settings() {
                 else if (depth == 1 && current) {
                     at_line[current, tolower(key)] = last[current] = NR
                     value[current, tolower(key)] = val
+                    spelled[current, tolower(key)] = key
                 }
             }
         }
@@ -201,7 +216,7 @@ display_settings() {
             if (!driver_is(m, "vnc")) m = 0
 
             if (mode == "read") {
-                print (dpf ? read_port(d) : "-"), (dpf ? read_orientation(d) : "-"), (m ? number(m, "port", 5900) : "-"), (dpf ? "dpf" : "other")
+                print (dpf ? read_port(d) : "-"), (dpf ? read_orientation(d) : "-"), (m ? number(m, "port", 5900) : "-"), (dpf ? read_backlight(d) : "-"), (dpf ? "dpf" : "other")
                 exit
             }
 
@@ -211,6 +226,8 @@ display_settings() {
                 drawn = read_orientation(d)
                 if (orientation != "-" && drawn != "-" && orientation != drawn && orientation % 2 == drawn % 2)
                     set(d, "Orientation", orientation)
+                theme_light = read_backlight(d)
+                if (backlight != "-" && theme_light != "-" && backlight != theme_light) set(light_in, light_key, backlight)
             }
             if (m && (theme_port = number(m, "port", 5900)) != "-") {
                 n = split(taken, list, " ")
@@ -227,11 +244,11 @@ display_settings() {
         }' "$2"
 }
 
-# Sets port, orientation, vnc and driver from a config.
+# Sets port, orientation, vnc, backlight and driver from a config.
 read_settings() {
-    port=- orientation=- vnc=- driver=none
+    port=- orientation=- vnc=- backlight=- driver=none
     [ -f "$1" ] || return 0
-    read -r port orientation vnc driver <<EOF
+    read -r port orientation vnc backlight driver <<EOF
 $(display_settings read "$1")
 EOF
 }
@@ -295,7 +312,7 @@ backup_config() {
 # Writes a config with the given display settings and puts it in place in one
 # step, after backing up one that differs. Only root can read it, as a config
 # can hold passwords.
-install_config() { # <source> <port> <orientation> <VNC port> <taken VNC ports>
+install_config() { # <source> <port> <orientation> <VNC port> <backlight> <taken VNC ports>
     mkdir -p "$DISPLAY_DIR"
     new_config=$(mktemp "$DISPLAY_DIR/.lcd4linux.conf.XXXXXX")
     trap 'rm -f "$new_config"' EXIT
@@ -427,7 +444,7 @@ cmd_apply() {
     find_theme "$theme_name"
 
     read_settings "$CONFIG_FILE"
-    apply_theme "$port" "$orientation" "$vnc"
+    apply_theme "$port" "$orientation" "$vnc" "$backlight"
     restart_service
 }
 
@@ -441,15 +458,15 @@ find_theme() {
     [ -n "$conf" ] || fail "No config file found in theme '$theme_name'."
 }
 
-apply_theme() { # <port> <orientation> <VNC port>
-    keep_port=$1 keep_orientation=$2 keep_vnc=$3
+apply_theme() { # <port> <orientation> <VNC port> <backlight>
+    keep_port=$1 keep_orientation=$2 keep_vnc=$3 keep_backlight=$4
     taken=
     for other in "$MAIN" $(added_displays); do
         [ "$other" != "$DISPLAY_NAME" ] || continue
         read_settings "$(config_of "$other")"
         [ "$vnc" = - ] || taken="$taken $vnc"
     done
-    install_config "$conf" "$keep_port" "$keep_orientation" "$keep_vnc" "$taken"
+    install_config "$conf" "$keep_port" "$keep_orientation" "$keep_vnc" "$keep_backlight" "$taken"
     echo "$theme_name" > "$MARKER_FILE"
     echo "Applied theme: $theme_name"
 }
@@ -471,7 +488,7 @@ cmd_port() {
     # A new port doesn't make it an edited theme.
     edited=no
     [ ! "$CONFIG_FILE" -nt "$MARKER_FILE" ] || edited=yes
-    install_config "$CONFIG_FILE" "$1" - - ""
+    install_config "$CONFIG_FILE" "$1" - - - ""
     [ $edited = yes ] || touch "$MARKER_FILE"
     echo "The $DISPLAY_NAME display uses $1."
     restart_service
@@ -516,7 +533,7 @@ cmd_add() {
     find_theme "${3:-SimpleBlue}"
 
     connected_ports | grep -qxF "$2" || echo "Note: no AX206 display is connected to $2 right now."
-    apply_theme "$2" - -
+    apply_theme "$2" - - -
     systemctl enable --now "$SERVICE_NAME"
     echo "Added the $1 display on $2."
 }

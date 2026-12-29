@@ -309,6 +309,8 @@ Its editor works like the desktop one: drag widgets with snapping, resize them w
 
 If the picture is upside down, choose the other **Orientation** below the preview. It offers the two that fit the theme, as each theme is drawn for portrait or landscape; to go from one to the other, apply a theme with that shape.
 
+**Backlight**, next to it, sets how bright the display's light is, from 7 (brightest) to 1, or 0 for off. A config that works out its own backlight doesn't show it. For finer steps, add a `Brightness` line (0 to 100) to the `Display` section with **Edit text**; that one darkens the picture instead of the light.
+
 The [`Dockerfile`](Dockerfile) builds one image with lcd4linux, the themes and the web UI, which suits TrueNAS SCALE apps, Unraid, Portainer or plain Docker:
 
 ```bash
@@ -389,6 +391,7 @@ Applying a theme, here or in the web UI, keeps the settings that belong to your 
 
 - its `Port`
 - its `Orientation`, when the theme has the same shape (portrait or landscape). A theme with the other shape brings its own.
+- its `Backlight`, unless the theme works it out with an expression
 - the port of its VNC mirror
 
 ### Using themes from source

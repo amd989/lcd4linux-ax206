@@ -61,6 +61,9 @@ public sealed class ActiveConfig(EditorOptions options, DisplayCatalog displays,
     /// <summary>Which way up the display is, 0 to 3, or null when that is an expression or it isn't an AX206 display.</summary>
     public int? Orientation(LcdDisplay display) => Load(display) is { } config ? DisplaySettings.Read(config).Orientation : null;
 
+    /// <summary>The display's light, 0 (off) to 7, or null when that is an expression or it isn't an AX206 display.</summary>
+    public int? Backlight(LcdDisplay display) => Load(display) is { } config ? DisplaySettings.Read(config).Backlight : null;
+
     /// <summary>
     /// Turns a display upside down or back. Its theme is drawn for one shape, so this
     /// doesn't go from portrait to landscape. Returns the backup of the config it replaces.
@@ -69,14 +72,25 @@ public sealed class ActiveConfig(EditorOptions options, DisplayCatalog displays,
         WithGateAsync(() =>
         {
             if (orientation is not (>= 0 and <= 3)) throw new DisplayException("The orientation has to be 0 to 3.");
-            var config = Load(display) ?? throw new DisplayException("There is no config yet. Apply a theme first.");
-            if (!DisplaySettings.IsAx206(config)) throw new DisplayException("The config doesn't drive an AX206 display.");
+            var config = LoadAx206(display);
             if (DisplaySettings.Read(config).Orientation is not { } current)
                 throw new DisplayException("The orientation isn't a plain number from 0 to 3. Change it in the config's text.");
             if (current % 2 != orientation % 2)
                 throw new DisplayException($"This theme is drawn for {(current % 2 == 0 ? "landscape" : "portrait")}. Apply a theme with the other shape instead.");
 
             return SetAsync(display, config, new DisplaySettings(null, orientation, null), cancellationToken);
+        }, cancellationToken);
+
+    /// <summary>Changes how bright a display's light is. Returns the backup of the config it replaces.</summary>
+    public Task<string?> SetBacklightAsync(LcdDisplay display, int? backlight, CancellationToken cancellationToken) =>
+        WithGateAsync(() =>
+        {
+            if (backlight is not (>= 0 and <= DisplaySettings.BrightestBacklight)) throw new DisplayException("The backlight has to be 0 to 7.");
+            var config = LoadAx206(display);
+            if (DisplaySettings.Read(config).Backlight == null)
+                throw new DisplayException("The backlight isn't a plain number from 0 to 7. Change it in the config's text.");
+
+            return SetAsync(display, config, new DisplaySettings(null, null, null, backlight), cancellationToken);
         }, cancellationToken);
 
     /// <summary>
@@ -172,6 +186,12 @@ public sealed class ActiveConfig(EditorOptions options, DisplayCatalog displays,
         // A setting of the display doesn't make it an edited theme.
         if (marked) File.SetLastWriteTimeUtc(display.MarkerFile, File.GetLastWriteTimeUtc(display.ConfigFile));
         return backup;
+    }
+
+    private Theme LoadAx206(LcdDisplay display)
+    {
+        var config = Load(display) ?? throw new DisplayException("There is no config yet. Apply a theme first.");
+        return DisplaySettings.IsAx206(config) ? config : throw new DisplayException("The config doesn't drive an AX206 display.");
     }
 
     private void CheckPort(LcdDisplay display, string port)

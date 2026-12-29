@@ -129,6 +129,12 @@ theme current
 check "a new port is not an edited theme" test "$out" = "Current theme: SimpleBlue"
 theme apply SimpleRed
 check "the port outlives the theme" test "$(port_of "$conf")" = usb:1-5
+sed -i 's/^    backlight 7/    backlight 2/' "$conf"
+theme port usb:1-6
+check "a new port keeps the backlight" grep -qx "    backlight 2" "$conf"
+theme apply SimpleBlue
+check "the backlight outlives the theme" grep -qx "    backlight 2" "$conf"
+theme port usb:1-5
 for bad in usb usb:1 usb:1-5x "usb:1-5'" usb10 usb:1-0 usb:1-256 'usb:1-5 '; do
     cp "$conf" "$work/before"
     theme port "$bad"
