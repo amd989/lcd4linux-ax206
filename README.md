@@ -307,6 +307,8 @@ See [AX206 Fork Features](https://github.com/amd989/lcd4linux-ax206/wiki/ax206_f
 
 Its editor works like the desktop one: drag widgets with snapping, resize them with handles, align and space a selection, add, duplicate, rename, re-layer and delete widgets, and change properties in a panel that knows each widget class. Undo and redo cover every change, and saving only touches the lines you changed.
 
+If the picture is upside down, choose the other **Orientation** below the preview. It offers the two that fit the theme, as each theme is drawn for portrait or landscape; to go from one to the other, apply a theme with that shape.
+
 The [`Dockerfile`](Dockerfile) builds one image with lcd4linux, the themes and the web UI, which suits TrueNAS SCALE apps, Unraid, Portainer or plain Docker:
 
 ```bash

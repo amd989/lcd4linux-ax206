@@ -118,6 +118,7 @@ async function refreshStatus() {
   $("noConfig").hidden = active.exists;
   $("activePreview").hidden = !active.exists;
   if (active.exists) refreshActivePreview();
+  showOrientation(status.orientation);
 
   updateEditControls();
   markActiveTheme();
@@ -125,6 +126,31 @@ async function refreshStatus() {
 
 function refreshActivePreview() {
   $("activePreview").src = apiUrl(`/active/preview.png?level=${level()}&t=${Date.now()}`);
+}
+
+const ORIENTATIONS = ["Landscape", "Portrait", "Landscape, upside down", "Portrait, upside down"];
+
+/** Offers the two ways up that fit the theme; it is drawn for one shape. */
+function showOrientation(orientation) {
+  $("orientationRow").hidden = orientation === null;
+  if (orientation === null) return;
+  const picker = $("orientation");
+  const fitting = [orientation % 2, orientation % 2 + 2];
+  if (fitting.join() !== [...picker.options].map((o) => o.value).join())
+    picker.replaceChildren(...fitting.map((value) => new Option(ORIENTATIONS[value], value)));
+  picker.value = orientation;
+}
+
+async function setOrientation() {
+  try {
+    // Saving the open text afterwards would undo this.
+    if (!$("editor").hidden) throw new Error("Save or cancel your changes to the text first.");
+    const result = await api("/active/orientation", { method: "PUT", body: { orientation: Number($("orientation").value) } });
+    say(`Orientation changed. ${result.restart.message}` + (result.backup ? ` Previous config saved as ${result.backup}.` : ""),
+        !result.restart.ok);
+  } finally {
+    await refreshStatus(); // shows what the config has, also when it wasn't changed
+  }
 }
 
 function updateEditControls() {
@@ -349,6 +375,7 @@ function wire() {
   $("addForm").addEventListener("submit", addDisplay);
   $("cancelAdd").addEventListener("click", () => $("addDialog").close());
   $("removeDisplay").addEventListener("click", () => attempt(removeDisplay));
+  $("orientation").addEventListener("change", () => attempt(setOrientation));
   $("restart").addEventListener("click", () => attempt(restartDaemon));
   $("editConfig").addEventListener("click", () => attempt(openEditor));
   $("save").addEventListener("click", () => attempt(() => saveSource(true)));
