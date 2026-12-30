@@ -58,6 +58,8 @@ internal static class Guide
 
         A missing file, mount point or sensor gives empty text, which counts as 0. Say so instead of showing a wrong number:
         statfs(p, 'blocks') > 0 ? precision(...) . '%' : 'n/a'
+        A new GraphicBar, Gauge or Sparkline has min 0 and max 100, for percentages. For a rate such as netdev(), remove max (removeProperty)
+        so it scales to its values, or set it to the highest rate. A Gauge always needs a max.
         A GraphicBar at 0 still shows a line 1 pixel wide. For a light, keep the value at 100 and switch the color.
 
         # Preview

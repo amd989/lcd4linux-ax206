@@ -17,6 +17,7 @@ public static class ThemeProblems
     private static readonly Regex Assigned = new(@"([A-Za-z_]\w*)\s*=(?!=)", RegexOptions.Compiled);
     private static readonly Regex CommandCall = new(@"\b(python::exec|button_exec|exec)\s*\(", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex AnyCall = new(@"[A-Za-z_]\w*\s*\(", RegexOptions.Compiled);
+    private static readonly Regex RateCall = new(@"\b(netdev|diskstats)\s*\(", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly HashSet<string> WordOperators = new(StringComparer.Ordinal) { "eq", "ne", "lt", "le", "gt", "ge" };
 
     public static IReadOnlyList<string> Find(Theme theme, RenderedTheme rendered, DateTime now)
@@ -98,8 +99,12 @@ public static class ThemeProblems
             var className = ThemeEditing.ClassName(widget);
             bool known = WidgetSchema.For(className).Count > 0;
 
-            if (IsFrozen(widget, className, key => widget.Find(key)?.Value is { } value ? evaluator.Evaluate(value).AsNumber() : null))
+            double? Number(string key) => widget.Find(key)?.Value is { } value ? evaluator.Evaluate(value).AsNumber() : null;
+            if (IsFrozen(widget, className, Number))
                 yield return $"{widget.Name}: drawn once and never again, whatever update says, although the preview looks right. Add reload 1 so it follows its value";
+            if (IsRateOnPercentScale(widget, className, Number))
+                yield return $"{widget.Name}: shows bytes or sectors per second on a scale that ends at {Number("max") ?? 100}, so it stays full, although the preview looks right. " +
+                    (className.Equals("Gauge", StringComparison.OrdinalIgnoreCase) ? "Set max to the highest rate" : "Remove max to scale it to its values, or set max to the highest rate");
 
             foreach (var entry in widget.Entries)
             {
@@ -133,6 +138,20 @@ public static class ThemeProblems
             _ => null,
         };
         return source != null && AnyCall.IsMatch(Strings.Replace(source, "''")) && number("update") != 0 && number("reload") is null or 0.0;
+    }
+
+    /// <summary>netdev() and diskstats() count per second, far above 100. An expression that divides has its own unit.</summary>
+    private static bool IsRateOnPercentScale(ConfigSection widget, string className, Func<string, double?> number)
+    {
+        // A gauge without max ends at 100. The others follow their values.
+        double? max = className.ToLowerInvariant() switch
+        {
+            "gauge" => number("max") ?? 100,
+            "graphicbar" or "sparkline" => number("max"),
+            _ => null,
+        };
+        var code = Strings.Replace(widget.Find("expression")?.Value ?? "", "''");
+        return max <= 100 && RateCall.IsMatch(code) && !code.Contains('/');
     }
 
     /// <summary>The calls in an expression that run a program, with their first argument as written.</summary>

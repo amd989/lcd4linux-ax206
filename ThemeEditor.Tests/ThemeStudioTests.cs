@@ -339,6 +339,26 @@ namespace ThemeEditor.Tests
             Assert.StartsWith("Clock: drawn once and never again", Assert.Single(Problems("Still")));
         }
 
+        [Theory]
+        [InlineData("Sparkline", "netdev('eth0', 'Rx_bytes', 1000)", "100", true)]
+        [InlineData("Sparkline", "netdev('eth0', 'Rx_bytes', 1000)", null, false)]
+        [InlineData("Sparkline", "netdev('eth0', 'Rx_bytes', 1000)", "125000000", false)]
+        [InlineData("Sparkline", "netdev('eth0', 'Rx_bytes', 1000) / 1048576", "100", false)]
+        [InlineData("GraphicBar", "diskstats('^sda$', 'read_sectors', 1000)", "100", true)]
+        [InlineData("GraphicBar", "proc_stat::cpu('busy', 500)", "100", false)]
+        [InlineData("Gauge", "netdev('eth0', 'Rx_bytes', 1000)", null, true)]
+        public void ARateOnAPercentScaleIsAProblem(string className, string expression, string? max, bool expected)
+        {
+            _studio.Create("Rate", portrait: false, 480, 320, "000000");
+            _studio.Edit("Rate",
+            [
+                new("add", ClassName: className, Name: "Net", Row: 10, Col: 10, Width: 100, Height: 40),
+                Set("Net", "expression", expression),
+                max == null ? new("removeProperty", Widget: "Net", Key: "max") : Set("Net", "max", max),
+            ]);
+            Assert.Equal(expected, Problems("Rate").Any(p => p.StartsWith("Net: ") && p.Contains("per second")));
+        }
+
         [Fact]
         public void MoreCommandsThanLcd4linuxCanRunAreAProblem()
         {
