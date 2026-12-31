@@ -41,6 +41,8 @@
 !ThemeEditor.Core/**
 !ThemeEditor.Mcp.Tools
 !ThemeEditor.Mcp.Tools/**
+!ThemeEditor.Mcp.Http
+!ThemeEditor.Mcp.Http/**
 !ThemeEditor.Web
 !ThemeEditor.Web/**
 

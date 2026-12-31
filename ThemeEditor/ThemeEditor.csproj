@@ -32,5 +32,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ThemeEditor.Core\ThemeEditor.Core.csproj" />
+    <ProjectReference Include="..\ThemeEditor.Mcp.Http\ThemeEditor.Mcp.Http.csproj" />
   </ItemGroup>
 </Project>

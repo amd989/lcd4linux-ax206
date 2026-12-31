@@ -85,6 +85,11 @@ data:
         label: _("Password")
         value: ""
         hint: _("Needed to apply themes, edit the config or restart the display; without it the theme editor is read-only. Theme configs can run commands as root, so choose a strong password and keep the port on your local network.")
+      - type: checkbox
+        name: webmcp
+        label: _("Let AI agents make themes")
+        value: false
+        hint: _("Adds an MCP server to the theme editor, for Claude or any other AI agent that supports MCP. They can save themes but not apply them. Needs the password. The theme editor's page shows how to connect.")
     buttons:
       - text: _("More displays")
         execute:

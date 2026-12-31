@@ -30,6 +30,9 @@
         "webpassword": {
           "type": "string",
           "required": true
+        },
+        "webmcp": {
+          "type": "boolean"
         }
       }
     }

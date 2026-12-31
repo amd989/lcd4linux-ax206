@@ -1,5 +1,6 @@
 using System.Reflection;
 using Microsoft.AspNetCore.Http.HttpResults;
+using ThemeEditor.Mcp;
 using ThemeEditor.Models;
 using ThemeEditor.Web;
 
@@ -26,7 +27,7 @@ switch (options.Daemon)
         break;
 }
 
-if (options.Mcp) McpEndpoint.AddServices(builder.Services, options);
+if (options.Mcp) McpEndpoint.AddServices(builder.Services, new ThemeFolders(options.DataDir, options.PicturesDir));
 
 var app = builder.Build();
 
@@ -70,6 +71,7 @@ api.MapGet("/status", (Selected selected, DisplayCatalog displays, ActiveConfig 
 {
     version,
     editing = options.EditingEnabled,
+    mcp = options.Mcp,
     display = selected.Display.Name,
     active = active.Status(selected.Display),
     orientation = active.Orientation(selected.Display),
@@ -242,7 +244,7 @@ edit.MapPost("/daemon/restart", (Selected selected, IDaemonControl daemon, Cance
 
 edit.MapGet("/daemon/log", (Selected selected, IDaemonControl daemon) => daemon.RecentOutput(selected.Display));
 
-if (options.Mcp) McpEndpoint.Map(app, options);
+if (options.Mcp) McpEndpoint.Map(app, context => EditorAuth.Check(context, options, allowBearer: true));
 
 app.Run();
 

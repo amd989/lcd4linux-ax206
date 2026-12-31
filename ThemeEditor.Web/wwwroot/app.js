@@ -4,6 +4,7 @@ const $ = (id) => document.getElementById(id);
 
 const state = {
   editing: false,           // the server has a password set
+  mcp: false,               // the server lets MCP clients make themes
   password: sessionStorage.getItem("lcd4linux.password"),
   display: new URLSearchParams(location.search).get("display") || "main",
   displays: [],            // name and USB port of each display
@@ -97,6 +98,7 @@ async function refreshStatus() {
   if (asked !== state.display) return; // another display was chosen meanwhile
   showDisplays(status);
   state.editing = status.editing;
+  state.mcp = status.mcp;
   state.activeTheme = status.active.theme;
 
   $("version").textContent = status.version ? "v" + status.version.split("+")[0] : "";
@@ -365,8 +367,25 @@ async function signIn(event) {
 }
 
 // ---------------------------------------------------------------------------
+// Making themes with AI agents
+// ---------------------------------------------------------------------------
+
+function openAgents() {
+  const address = new URL("mcp", location.href).href;
+  $("agentsAddress").textContent = address;
+  $("agentsCommand").textContent =
+    `claude mcp add --scope user --transport http lcd4linux-themes ${address} --header "Authorization: Bearer <password>"`;
+  $("agentsOn").hidden = !(state.mcp && state.editing);
+  $("agentsOff").hidden = state.mcp;
+  $("agentsPassword").hidden = state.editing;
+  $("agentsDialog").showModal();
+}
+
+// ---------------------------------------------------------------------------
 
 function wire() {
+  $("openAgents").addEventListener("click", openAgents);
+  $("closeAgents").addEventListener("click", () => $("agentsDialog").close());
   $("signIn").addEventListener("click", openSignIn);
   $("signInForm").addEventListener("submit", signIn);
   $("cancelSignIn").addEventListener("click", () => $("signInDialog").close());

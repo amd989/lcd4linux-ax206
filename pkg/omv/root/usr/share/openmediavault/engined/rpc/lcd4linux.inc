@@ -69,6 +69,10 @@ class OMVRpcServiceLCD4Linux extends \OMV\Rpc\ServiceAbstract
         if (preg_match('/[\x00-\x1f\x7f]/', $params["webpassword"])) {
             throw new \OMV\Exception(gettext("The password can't contain line breaks or other control characters."));
         }
+        // Without a password the web UI turns every MCP client away.
+        if (!empty($params["webmcp"]) && $params["webpassword"] === "") {
+            throw new \OMV\Exception(gettext("Set a password for the theme editor first. AI agents need it to connect."));
+        }
 
         $db = \OMV\Config\Database::getInstance();
         $object = $db->get("conf.service.lcd4linux");

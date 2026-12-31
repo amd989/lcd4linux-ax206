@@ -50,10 +50,12 @@ WORKDIR /src
 COPY Directory.Build.props ./
 COPY ThemeEditor.Core/ThemeEditor.Core.csproj ThemeEditor.Core/
 COPY ThemeEditor.Mcp.Tools/ThemeEditor.Mcp.Tools.csproj ThemeEditor.Mcp.Tools/
+COPY ThemeEditor.Mcp.Http/ThemeEditor.Mcp.Http.csproj ThemeEditor.Mcp.Http/
 COPY ThemeEditor.Web/ThemeEditor.Web.csproj ThemeEditor.Web/
 RUN dotnet restore ThemeEditor.Web/ThemeEditor.Web.csproj -a "$TARGETARCH"
 COPY ThemeEditor.Core/ ThemeEditor.Core/
 COPY ThemeEditor.Mcp.Tools/ ThemeEditor.Mcp.Tools/
+COPY ThemeEditor.Mcp.Http/ ThemeEditor.Mcp.Http/
 COPY ThemeEditor.Web/ ThemeEditor.Web/
 RUN dotnet publish ThemeEditor.Web/ThemeEditor.Web.csproj \
       -c Release -a "$TARGETARCH" --no-self-contained --no-restore \

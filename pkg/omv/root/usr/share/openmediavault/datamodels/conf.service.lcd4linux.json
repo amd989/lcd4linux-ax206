@@ -34,6 +34,10 @@
       "type": "string",
       "default": ""
     },
+    "webmcp": {
+      "type": "boolean",
+      "default": false
+    },
     "displays": {
       "type": "object",
       "properties": {

@@ -197,5 +197,12 @@ dialog {
   padding: 20px;
   min-width: 300px;
 }
+dialog.wide { max-width: min(620px, calc(100vw - 32px)); }
+dialog p, dialog li { font-size: 14px; line-height: 1.5; }
+dialog ul { padding-left: 20px; }
+#openAgents { flex: none; }
+#filter { min-width: 0; }
+.copyable { user-select: all; }
+a { color: var(--accent); }
 dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
 dialog label { display: grid; gap: 6px; margin-top: 12px; color: var(--muted); font-size: 13px; }

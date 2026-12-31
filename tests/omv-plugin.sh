@@ -27,7 +27,7 @@ refused() { # <part of the reason> <method> <params>
     case "$out" in *"$1"*) ;; *) echo "$out" | head -3; return 1 ;; esac
 }
 # With a umask of 0, so that nothing relies on the one it is run with.
-deploy() { (umask 0; omv-salt deploy run --quiet lcd4linux) >/tmp/deploy.out 2>&1 || { grep -B2 -A12 -E "Result: False|rror" /tmp/deploy.out | head -40; return 1; }; }
+deploy() { (umask 0; omv-salt deploy run --quiet lcd4linux) >/tmp/deploy.out 2>&1 || { grep -B2 -A12 -E "Result: False|rror" /tmp/deploy.out | head -40 | grep . || tail -20 /tmp/deploy.out; return 1; }; }
 unchanged_by_deploy() { deploy; grep -E "changed=" /tmp/deploy.out && return 1; return 0; }
 # With several units, systemctl is content when one of them matches.
 running() { for unit; do systemctl is-active "$unit" || return 1; done; }
@@ -83,8 +83,9 @@ section > /tmp/before.xml
 check "the new version installs" install_debs "$new"
 check "only root can write to the configs after it" only_root_writes
 check "folders are 755 and markers 644" same "$(modes $etc/displays $etc/displays/gone $etc/.current-theme $etc/.omv-theme)" "755 755 644 644"
-section | sed -e 's|<displays/>||' -e 's|<port></port>||; s|<port/>||' | tr -d '\n ' > /tmp/after.txt
-check "the saved settings are the same" same "$(cat /tmp/after.txt)" "$(tr -d '\n ' < /tmp/before.xml)"
+# Without the settings that newer versions added, when they are at their defaults.
+known() { sed -e 's|<displays/>||; s|<port></port>||; s|<port/>||; s|<webmcp>0</webmcp>||' | tr -d '\n '; }
+check "the saved settings are the same" same "$(section | known)" "$(known < /tmp/before.xml)"
 check "an empty list of displays was added" test "$(xmlstarlet sel -t -v 'count(/config/services/lcd4linux/displays)' /etc/openmediavault/config.xml)" = 1
 check "no page sits below the settings page" not nested_routes
 check "deploying works" deploy
@@ -93,6 +94,33 @@ check "the display runs" running $main
 check "no other display runs" test -z "$(systemctl list-units --no-legend "$main@*")"
 check "migrating twice adds nothing" bash -c 'omv-confdbadm migrate conf.service.lcd4linux 0.17.0-1 && [ "$(xmlstarlet sel -t -v "count(/config/services/lcd4linux/displays)" /etc/openmediavault/config.xml)" = 1 ]'
 check "reading the settings leaves the list out" bash -c '! omv-rpc -u admin LCD4Linux getSettings | grep -q displays'
+
+echo "AI agents"
+web=/etc/default/lcd4linux-ax206-web
+mcp_answers() { # <http status>
+    local code
+    for _ in $(seq 30); do
+        code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer a<b$c' -H 'Content-Type: application/json' \
+            -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' http://localhost:8099/mcp)
+        [ "$code" = "$1" ] && return
+        sleep 1
+    done
+    echo "got $code"; return 1
+}
+agents() { # <true or false> <password>
+    printf '{"enable":true,"theme":"SimpleBlue","port":"","webenable":true,"webport":8099,"webpassword":"%s","webmcp":%s}' "$2" "$1"
+}
+check "making themes is off after the upgrade" grep -qx 'ThemeEditor__Mcp=false' $web
+check "and the web UI has no MCP server" mcp_answers 404
+check "it can't be turned on without a password" refused "password" setSettings "$(agents true '')"
+check "it is turned on" rpc setSettings "$(agents true 'a<b$c')"
+check "applying works" deploy
+check "the web UI has an MCP server" mcp_answers 200
+check "applying again changes nothing" unchanged_by_deploy
+check "only root can read the password" same "$(stat -c '%a %U' $web)" "600 root"
+check "it is turned off" rpc setSettings "$(agents false 'a<b$c')"
+check "applying works" deploy
+check "the MCP server is gone" mcp_answers 404
 
 echo "Adding a display"
 check "refused until the first display has a port" refused "first display" setDisplay "$(display "$NEW" true front usb:1-6 NAS)"

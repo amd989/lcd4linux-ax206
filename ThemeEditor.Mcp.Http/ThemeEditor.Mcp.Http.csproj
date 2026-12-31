@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Serves the theme tools over HTTP. Hosted by ThemeEditor.Web, for the machine
+    with the display, and by ThemeEditor, for the computer it runs on. Apart from
+    ThemeEditor.Mcp.Tools so that the stdio server doesn't need ASP.NET Core.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>ThemeEditor.Mcp</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ThemeEditor.Mcp.Tools\ThemeEditor.Mcp.Tools.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Keep in step with ThemeEditor.Mcp.Tools, which says why it isn't newer. -->
+    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.4.1" />
+  </ItemGroup>
+</Project>
