@@ -54,6 +54,15 @@ namespace ThemeEditor.Views
 
         private async void About_Click(object? sender, RoutedEventArgs e) => await new AboutDialog().ShowDialog(this);
 
+        private async void Mcp_Click(object? sender, RoutedEventArgs e)
+        {
+            if (Vm == null) return;
+            // The folder the open theme is in is the likely one to make more themes in.
+            if (Vm.Theme?.FilePath is { } path) Vm.Mcp.SuggestDataDir(path);
+            await new McpDialog { DataContext = Vm.Mcp }.ShowDialog(this);
+
+        }
+
         private async Task OpenAsync()
         {
             if (Vm == null || !await ConfirmDiscardAsync()) return;

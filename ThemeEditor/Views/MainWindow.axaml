@@ -254,6 +254,14 @@
         <!-- Status bar -->
         <Border DockPanel.Dock="Bottom" Background="#202028" BorderBrush="#3A3A48" BorderThickness="0,1,0,0" Padding="10,3">
             <DockPanel>
+                <Button DockPanel.Dock="Left" Click="Mcp_Click" FontSize="11" Padding="8,1" Margin="0,0,12,0"
+                        ToolTip.Tip="Let AI agents make themes here (MCP server)">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Ellipse Width="7" Height="7" VerticalAlignment="Center" Fill="#6A6A7C" IsVisible="{Binding !Mcp.IsOn}" />
+                        <Ellipse Width="7" Height="7" VerticalAlignment="Center" Fill="#3DDC97" IsVisible="{Binding Mcp.IsOn}" />
+                        <TextBlock Text="Make themes with AI agents" />
+                    </StackPanel>
+                </Button>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" Margin="16,0,0,0" IsEnabled="{Binding HasTheme}">
                     <Slider Minimum="0.5" Maximum="8" Value="{Binding Zoom}" Width="110" TickFrequency="0.25" IsSnapToTickEnabled="True"
                             VerticalAlignment="Center" Margin="0,-10" ToolTip.Tip="Zoom: Ctrl + mouse wheel, Ctrl + plus or minus, Ctrl + 1 for 100%" />

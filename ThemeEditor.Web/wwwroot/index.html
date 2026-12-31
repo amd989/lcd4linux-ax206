@@ -32,6 +32,23 @@
         <img id="activePreview" alt="Preview of the live config" hidden>
         <p id="noConfig" class="muted" hidden>No config yet. Apply a theme below.</p>
       </div>
+      <label id="backlightRow" class="setting" hidden>
+        Backlight
+        <select id="backlight" data-edit title="How bright the display's light is. It stays the same when you apply another theme.">
+          <option value="7">7 (brightest)</option>
+          <option>6</option>
+          <option>5</option>
+          <option>4</option>
+          <option>3</option>
+          <option>2</option>
+          <option value="1">1 (dimmest)</option>
+          <option value="0">0 (off)</option>
+        </select>
+      </label>
+      <label id="orientationRow" class="setting" hidden>
+        Orientation
+        <select id="orientation" data-edit title="If the picture is upside down, choose the other one. To go between portrait and landscape, apply a theme with that shape."></select>
+      </label>
       <label class="level">
         Sample level for live readings
         <input id="level" type="range" min="0" max="100" value="65">
@@ -67,6 +84,8 @@
     <section aria-labelledby="themesTitle">
       <div class="card-head">
         <h2 id="themesTitle">Themes</h2>
+        <span class="spacer"></span>
+        <button id="openAgents" type="button">Make with AI agents</button>
         <input id="filter" type="search" placeholder="Filter" aria-label="Filter themes">
       </div>
       <ul id="themes" class="grid"></ul>
@@ -100,6 +119,31 @@
         <button id="cancelAdd" type="button">Cancel</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="agentsDialog" class="wide" aria-labelledby="agentsTitle">
+    <h2 id="agentsTitle">Make themes with AI agents</h2>
+    <p>Claude, or any other AI agent that supports MCP, can make themes on this machine and save them to the list here. It can't apply one: that stays with you.</p>
+    <div id="agentsOn" hidden>
+      <p>It is on, at <code id="agentsAddress"></code>. To connect Claude Code, run this once with the password of this page:</p>
+      <pre id="agentsCommand" class="copyable"></pre>
+      <p>For another agent, add the address as an HTTP MCP server with the same <code>Authorization</code> header.</p>
+      <p>Then ask for something like "make a portrait theme for my NAS with four drives, in dark green", and reload this page to see it.</p>
+      <p>The password travels with every request, so use this on your local network or behind a reverse proxy with HTTPS.</p>
+    </div>
+    <div id="agentsOff" hidden>
+      <p>It is off. To turn it on:</p>
+      <ul>
+        <li>On openmediavault, tick <strong>Let AI agents make themes</strong> under Services &gt; LCD4Linux.</li>
+        <li>Anywhere else, set <code>ThemeEditor__Mcp=true</code> where you set <code>ThemeEditor__Password</code>, and restart the web UI.</li>
+      </ul>
+    </div>
+    <p id="agentsPassword" hidden>It also needs a password, set with <code>ThemeEditor__Password</code>.</p>
+    <div class="actions">
+      <a href="https://github.com/amd989/lcd4linux-ax206/wiki/themes_with_ai_agents" target="_blank" rel="noopener">More about this</a>
+      <span class="spacer"></span>
+      <button id="closeAgents" type="button" class="primary">Close</button>
+    </div>
   </dialog>
 
   <template id="themeCard">

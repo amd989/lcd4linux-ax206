@@ -1,5 +1,5 @@
 using System.Text;
-using SkiaSharp;
+using ThemeEditor.Mcp;
 using ThemeEditor.Models;
 using ThemeEditor.Rendering;
 
@@ -58,6 +58,41 @@ public sealed class ActiveConfig(EditorOptions options, DisplayCatalog displays,
     /// <summary>The display's Port, or null when it has none or it is an expression.</summary>
     public string? Port(LcdDisplay display) => Load(display) is { } config ? DisplaySettings.Read(config).Port : null;
 
+    /// <summary>Which way up the display is, 0 to 3, or null when that is an expression or it isn't an AX206 display.</summary>
+    public int? Orientation(LcdDisplay display) => Load(display) is { } config ? DisplaySettings.Read(config).Orientation : null;
+
+    /// <summary>The display's light, 0 (off) to 7, or null when that is an expression or it isn't an AX206 display.</summary>
+    public int? Backlight(LcdDisplay display) => Load(display) is { } config ? DisplaySettings.Read(config).Backlight : null;
+
+    /// <summary>
+    /// Turns a display upside down or back. Its theme is drawn for one shape, so this
+    /// doesn't go from portrait to landscape. Returns the backup of the config it replaces.
+    /// </summary>
+    public Task<string?> SetOrientationAsync(LcdDisplay display, int? orientation, CancellationToken cancellationToken) =>
+        WithGateAsync(() =>
+        {
+            if (orientation is not (>= 0 and <= 3)) throw new DisplayException("The orientation has to be 0 to 3.");
+            var config = LoadAx206(display);
+            if (DisplaySettings.Read(config).Orientation is not { } current)
+                throw new DisplayException("The orientation isn't a plain number from 0 to 3. Change it in the config's text.");
+            if (current % 2 != orientation % 2)
+                throw new DisplayException($"This theme is drawn for {(current % 2 == 0 ? "landscape" : "portrait")}. Apply a theme with the other shape instead.");
+
+            return SetAsync(display, config, new DisplaySettings(null, orientation, null), cancellationToken);
+        }, cancellationToken);
+
+    /// <summary>Changes how bright a display's light is. Returns the backup of the config it replaces.</summary>
+    public Task<string?> SetBacklightAsync(LcdDisplay display, int? backlight, CancellationToken cancellationToken) =>
+        WithGateAsync(() =>
+        {
+            if (backlight is not (>= 0 and <= DisplaySettings.BrightestBacklight)) throw new DisplayException("The backlight has to be 0 to 7.");
+            var config = LoadAx206(display);
+            if (DisplaySettings.Read(config).Backlight == null)
+                throw new DisplayException("The backlight isn't a plain number from 0 to 7. Change it in the config's text.");
+
+            return SetAsync(display, config, new DisplaySettings(null, null, null, backlight), cancellationToken);
+        }, cancellationToken);
+
     /// <summary>
     /// Installs a theme as a display's config, keeping the settings that belong to
     /// the display (see <see cref="DisplaySettings"/>): backs up a config that differs,
@@ -91,7 +126,7 @@ public sealed class ActiveConfig(EditorOptions options, DisplayCatalog displays,
                     throw new DisplayException("The first display isn't tied to a USB port yet, so the two could swap. Choose the port it is on too.");
                 CheckPort(displays.Main, mainPort);
                 if (mainPort == port) throw new DisplayException("Both displays can't be on the same USB port.");
-                await SetPortAsync(displays.Main, main, mainPort, cancellationToken);
+                await SetAsync(displays.Main, main, new DisplaySettings(mainPort, null, null), cancellationToken);
             }
 
             await ApplyAsync(display, theme, new DisplaySettings(port, null, null), cancellationToken);
@@ -122,7 +157,7 @@ public sealed class ActiveConfig(EditorOptions options, DisplayCatalog displays,
             }
             else
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(display.ConfigFile)!);
+                CreateFolder(Path.GetDirectoryName(display.ConfigFile)!);
                 Theme.FromText(text, options.DataDir).Save(display.ConfigFile);
                 MakeOwnerOnly(display.ConfigFile);
             }
@@ -139,17 +174,24 @@ public sealed class ActiveConfig(EditorOptions options, DisplayCatalog displays,
 
         var backup = await InstallAsync(display, incoming, cancellationToken);
         // Written after the config so it is not older than it, which would read as "modified".
-        await File.WriteAllTextAsync(display.MarkerFile, theme.Name + "\n", cancellationToken);
+        await WriteAsync(display.MarkerFile, Encoding.UTF8.GetBytes(theme.Name + "\n"), OwnerWrites, cancellationToken);
         return backup;
     }
 
-    private async Task SetPortAsync(LcdDisplay display, Theme config, string port, CancellationToken cancellationToken)
+    private async Task<string?> SetAsync(LcdDisplay display, Theme config, DisplaySettings settings, CancellationToken cancellationToken)
     {
         bool marked = File.Exists(display.MarkerFile) && !IsNewerThanMarker(display);
-        new DisplaySettings(port, null, null).ApplyTo(config, Array.Empty<int>());
-        await InstallAsync(display, config, cancellationToken);
-        // A new port doesn't make it an edited theme.
+        settings.ApplyTo(config, Array.Empty<int>());
+        var backup = await InstallAsync(display, config, cancellationToken);
+        // A setting of the display doesn't make it an edited theme.
         if (marked) File.SetLastWriteTimeUtc(display.MarkerFile, File.GetLastWriteTimeUtc(display.ConfigFile));
+        return backup;
+    }
+
+    private Theme LoadAx206(LcdDisplay display)
+    {
+        var config = Load(display) ?? throw new DisplayException("There is no config yet. Apply a theme first.");
+        return DisplaySettings.IsAx206(config) ? config : throw new DisplayException("The config doesn't drive an AX206 display.");
     }
 
     private void CheckPort(LcdDisplay display, string port)
@@ -177,12 +219,11 @@ public sealed class ActiveConfig(EditorOptions options, DisplayCatalog displays,
             !(await File.ReadAllBytesAsync(display.ConfigFile, cancellationToken)).AsSpan().SequenceEqual(bytes))
             backup = Backup(display);
 
-        Directory.CreateDirectory(Path.GetDirectoryName(display.ConfigFile)!);
+        CreateFolder(Path.GetDirectoryName(display.ConfigFile)!);
         var temp = TempPathFor(display.ConfigFile);
         try
         {
-            await File.WriteAllBytesAsync(temp, bytes, cancellationToken);
-            MakeOwnerOnly(temp);
+            await WriteAsync(temp, bytes, OwnerOnly, cancellationToken);
             File.Move(temp, display.ConfigFile, overwrite: true);
         }
         catch
@@ -216,10 +257,34 @@ public sealed class ActiveConfig(EditorOptions options, DisplayCatalog displays,
     private static string TempPathFor(string target) =>
         Path.Combine(Path.GetDirectoryName(target) ?? ".", "." + Path.GetFileName(target) + "." + Path.GetRandomFileName() + ".tmp");
 
+    // lcd4linux runs the commands in a config as root, so what is made here says who
+    // can write to it, rather than leaving that to the umask.
+    private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+    private const UnixFileMode OwnerWrites = OwnerOnly | UnixFileMode.GroupRead | UnixFileMode.OtherRead;
+    private const UnixFileMode Folder = OwnerWrites | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
+
     private static void MakeOwnerOnly(string path)
     {
-        if (!OperatingSystem.IsWindows())
-            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, OwnerOnly);
+    }
+
+    /// <summary>Creates a folder where it is missing, and those above it, that only its owner can write to.</summary>
+    private static void CreateFolder(string path)
+    {
+        if (path.Length == 0 || Directory.Exists(path)) return;
+        // One by one, as the mode only goes for the last folder of the path.
+        if (Path.GetDirectoryName(path) is { } parent) CreateFolder(parent);
+        if (OperatingSystem.IsWindows()) Directory.CreateDirectory(path);
+        else Directory.CreateDirectory(path, Folder);
+    }
+
+    /// <summary>Writes a file, which gets this mode when it is new.</summary>
+    private static async Task WriteAsync(string path, byte[] bytes, UnixFileMode mode, CancellationToken cancellationToken)
+    {
+        var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = mode;
+        await using var file = new FileStream(path, options);
+        await file.WriteAsync(bytes, cancellationToken);
     }
 
     private static void TryDelete(string path)
@@ -232,19 +297,12 @@ public sealed class ActiveConfig(EditorOptions options, DisplayCatalog displays,
 public static class Preview
 {
     /// <summary>Default sample level for live readings, in percent, as in the desktop editor.</summary>
-    public const double DefaultLevel = 65;
+    public const double DefaultLevel = RenderedTheme.DefaultLevel;
 
     public static byte[] RenderPng(Theme theme, double level, DateTime now)
     {
-        level = double.IsFinite(level) ? Math.Clamp(level, 0, 100) : DefaultLevel;
-        var evaluator = ThemeRenderer.CreateEvaluator(theme, level, now);
-        var display = ThemeRenderer.ReadDisplayInfo(theme, evaluator);
-
-        using var renderer = new ThemeRenderer();
-        using var frame = renderer.Render(theme, display, level, now);
-        using var image = SKImage.FromBitmap(frame.Bitmap);
-        using var data = image.Encode(SKEncodedImageFormat.Png, 100);
-        return data.ToArray();
+        using var rendered = RenderedTheme.Render(theme, RenderedTheme.Level(level), now);
+        return rendered.ToPng();
     }
 }
 
@@ -255,7 +313,8 @@ public static class Preview
 /// </summary>
 public static class EditorAuth
 {
-    public static IResult? Check(HttpContext context, EditorOptions options)
+    /// <param name="allowBearer">Also takes the password as a bearer token, the way MCP clients send one.</param>
+    public static IResult? Check(HttpContext context, EditorOptions options, bool allowBearer = false)
     {
         if (!options.EditingEnabled)
             return Results.Problem(
@@ -263,7 +322,8 @@ public static class EditorAuth
                 title: "Editing is off",
                 detail: "Set a password (ThemeEditor__Password) to apply themes, edit the config or restart lcd4linux.");
 
-        return HasPassword(context.Request.Headers.Authorization.ToString(), options.Password!)
+        var header = context.Request.Headers.Authorization.ToString();
+        return HasPassword(header, options.Password!) || (allowBearer && McpEndpoint.HasToken(header, options.Password!))
             ? null
             : Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Wrong or missing password");
     }
@@ -284,11 +344,6 @@ public static class EditorAuth
         }
 
         int colon = decoded.IndexOf(':');
-        if (colon < 0) return false;
-
-        // Compare hashes so the time taken doesn't depend on where the strings differ.
-        var given = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(decoded[(colon + 1)..]));
-        var expected = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(password));
-        return System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(given, expected);
+        return colon >= 0 && McpEndpoint.SameSecret(decoded[(colon + 1)..], password);
     }
 }

@@ -1,6 +1,6 @@
 [Unit]
 Description=Web UI for lcd4linux-ax206 themes
-Documentation=https://github.com/amd989/lcd4linux-ax206#web-ui-and-docker
+Documentation=https://github.com/amd989/lcd4linux-ax206/wiki/web_ui
 After=network.target
 
 [Service]
@@ -15,8 +15,9 @@ Environment=ThemeEditor__RestartCommand="systemctl restart lcd4linux-ax206"
 Environment=ThemeEditor__DataDir=/usr/share/lcd4linux
 Environment=ThemeEditor__ConfigFile=/etc/lcd4linux/lcd4linux.conf
 EnvironmentFile=-/etc/default/lcd4linux-ax206-web
-# Root: it writes /etc/lcd4linux/lcd4linux.conf, which lcd4linux requires to be
-# private to its owner, and restarts the lcd4linux-ax206 service.
+# Root: it writes /etc/lcd4linux/lcd4linux.conf, which lcd4linux only loads if
+# it belongs to root or to the user running lcd4linux and nobody else can write
+# to it, and restarts the lcd4linux-ax206 service.
 ExecStart=/usr/lib/lcd4linux-ax206-web/ThemeEditor.Web
 Restart=on-failure
 RestartSec=5

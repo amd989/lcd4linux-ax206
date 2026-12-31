@@ -56,6 +56,9 @@ namespace ThemeEditor.ViewModels
 
         public UndoRedoManager UndoManager { get; } = new();
 
+        /// <summary>The server that lets AI agents make themes.</summary>
+        public McpViewModel Mcp { get; } = new();
+
         /// <summary>Mouse gestures on the display.</summary>
         public CanvasInteraction Interaction { get; }
 

@@ -47,6 +47,15 @@ public sealed class EditorOptions
     /// <summary>The lcd4linux binary for <see cref="DaemonMode.Child"/>.</summary>
     public string Lcd4LinuxPath { get; set; } = "/usr/bin/lcd4linux";
 
+    /// <summary>
+    /// Serves the theme tools to MCP clients at <see cref="McpEndpoint.Path"/>. They can write
+    /// themes, never apply one. Needs the password too.
+    /// </summary>
+    public bool Mcp { get; set; }
+
+    /// <summary>A folder MCP clients may import pictures from. None when empty.</summary>
+    public string? PicturesDir { get; set; }
+
     public string ThemesDir => Path.Combine(DataDir, "themes");
 
     /// <summary>Where Linux lists the USB devices, to show which ports have a display.</summary>

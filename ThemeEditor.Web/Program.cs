@@ -1,5 +1,7 @@
 using System.Reflection;
 using Microsoft.AspNetCore.Http.HttpResults;
+using ThemeEditor.Mcp;
+using ThemeEditor.Models;
 using ThemeEditor.Web;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -25,12 +27,16 @@ switch (options.Daemon)
         break;
 }
 
+if (options.Mcp) McpEndpoint.AddServices(builder.Services, new ThemeFolders(options.DataDir, options.PicturesDir));
+
 var app = builder.Build();
 
 app.Logger.LogInformation("Themes from {ThemesDir}, live config {ConfigFile}, daemon mode {Mode}",
     options.ThemesDir, options.ConfigFile, options.Daemon);
 if (!options.EditingEnabled)
     app.Logger.LogWarning("No password is set (ThemeEditor__Password), so the server is read-only");
+if (options.Mcp)
+    app.Logger.LogInformation("MCP clients can make themes at {Path}, with the password", McpEndpoint.Path);
 
 app.Use(async (context, next) =>
 {
@@ -65,8 +71,11 @@ api.MapGet("/status", (Selected selected, DisplayCatalog displays, ActiveConfig 
 {
     version,
     editing = options.EditingEnabled,
+    mcp = options.Mcp,
     display = selected.Display.Name,
     active = active.Status(selected.Display),
+    orientation = active.Orientation(selected.Display),
+    backlight = active.Backlight(selected.Display),
     daemon = daemon.State(selected.Display),
     displays = displays.List().Select(d => new { d.Name, Port = active.Port(d) }),
     connected = displays.ConnectedPorts(),
@@ -128,6 +137,34 @@ edit.MapPost("/active/apply", async Task<Results<Ok<ApplyResult>, NotFound<strin
     catch (DisplayException ex)
     {
         return TypedResults.Problem(statusCode: 400, title: "Can't apply the theme", detail: ex.Message);
+    }
+});
+
+edit.MapPut("/active/orientation", async Task<Results<Ok<SettingResult>, ProblemHttpResult>> (
+    OrientationRequest request, Selected selected, ActiveConfig active, IDaemonControl daemon, CancellationToken ct) =>
+{
+    try
+    {
+        var backup = await active.SetOrientationAsync(selected.Display, request.Orientation, ct);
+        return TypedResults.Ok(new SettingResult(backup, await daemon.RestartAsync(selected.Display, ct)));
+    }
+    catch (DisplayException ex)
+    {
+        return TypedResults.Problem(statusCode: 400, title: "Can't change the orientation", detail: ex.Message);
+    }
+});
+
+edit.MapPut("/active/backlight", async Task<Results<Ok<SettingResult>, ProblemHttpResult>> (
+    BacklightRequest request, Selected selected, ActiveConfig active, IDaemonControl daemon, CancellationToken ct) =>
+{
+    try
+    {
+        var backup = await active.SetBacklightAsync(selected.Display, request.Backlight, ct);
+        return TypedResults.Ok(new SettingResult(backup, await daemon.RestartAsync(selected.Display, ct)));
+    }
+    catch (DisplayException ex)
+    {
+        return TypedResults.Problem(statusCode: 400, title: "Can't change the backlight", detail: ex.Message);
     }
 });
 
@@ -207,6 +244,8 @@ edit.MapPost("/daemon/restart", (Selected selected, IDaemonControl daemon, Cance
 
 edit.MapGet("/daemon/log", (Selected selected, IDaemonControl daemon) => daemon.RecentOutput(selected.Display));
 
+if (options.Mcp) McpEndpoint.Map(app, context => EditorAuth.Check(context, options, allowBearer: true));
+
 app.Run();
 
 /// <summary>The display a request is about. A name that doesn't exist was answered before this.</summary>
@@ -224,6 +263,12 @@ internal sealed record RemoveDisplayResult(string Backup);
 internal sealed record ApplyRequest(string Theme);
 
 internal sealed record ApplyResult(string Theme, string? Backup, RestartResult Restart);
+
+internal sealed record OrientationRequest(int? Orientation);
+
+internal sealed record BacklightRequest(int? Backlight);
+
+internal sealed record SettingResult(string? Backup, RestartResult Restart);
 
 internal sealed record SaveRequest(string Text, bool Restart);
 

@@ -29,14 +29,16 @@ public partial class App : Application
             // The sandboxed Mac build gets back the folders the user granted on earlier runs.
             if (folders.RestoreAll()) settings.Save(EditorSettings.DefaultPath);
 
+            var viewModel = new MainWindowViewModel();
             var window = new MainWindow
             {
-                DataContext = new MainWindowViewModel(),
+                DataContext = viewModel,
                 Settings = settings,
                 SettingsPath = EditorSettings.DefaultPath,
                 Folders = folders,
             };
             desktop.MainWindow = window;
+            window.Opened += async (_, _) => await viewModel.Mcp.RestoreAsync();
 
             // "ThemeEditor path/to/theme.conf" opens the theme right away.
             var file = desktop.Args?.FirstOrDefault(File.Exists);

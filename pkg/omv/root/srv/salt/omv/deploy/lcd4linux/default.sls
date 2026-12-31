@@ -14,11 +14,14 @@
 # web UI, or with lcd4linux-theme, is not put back on the next unrelated
 # change. The RPC only accepts names of installed theme folders, and simple
 # names and USB ports, which are all shell safe.
+# The umask is set because the one these commands inherit may be 0, and only
+# root may write to these files.
 {% if config.theme %}
 
 apply_lcd4linux_theme:
   cmd.run:
     - name: lcd4linux-theme apply '{{ config.theme }}' && echo '{{ config.theme }}' > /etc/lcd4linux/.omv-theme
+    - umask: '022'
     - unless: test "$(cat /etc/lcd4linux/.omv-theme 2>/dev/null)" = '{{ config.theme }}'
 
 {% endif %}
@@ -57,6 +60,7 @@ set_lcd4linux_port:
 add_lcd4linux_display_{{ display.name }}:
   cmd.run:
     - name: lcd4linux-theme add '{{ display.name }}' '{{ display.port }}' '{{ display.theme }}' && echo '{{ display.theme }}' > '{{ dir }}/.omv-theme'
+    - umask: '022'
     - unless: test -f '{{ dir }}/lcd4linux.conf'
 
 set_lcd4linux_display_port_{{ display.name }}:
@@ -67,6 +71,7 @@ set_lcd4linux_display_port_{{ display.name }}:
 apply_lcd4linux_display_theme_{{ display.name }}:
   cmd.run:
     - name: lcd4linux-theme apply --display '{{ display.name }}' '{{ display.theme }}' && echo '{{ display.theme }}' > '{{ dir }}/.omv-theme'
+    - umask: '022'
     - unless: test "$(cat '{{ dir }}/.omv-theme' 2>/dev/null)" = '{{ display.theme }}'
 
 {% endfor %}

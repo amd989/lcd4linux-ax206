@@ -42,6 +42,7 @@ ok() { echo "ok: $1"; }
 fail() { echo "FAIL: $1"; [ -n "${out-}" ] && echo "$out" | sed 's/^/    /'; failed=$((failed + 1)); }
 check() { name=$1; shift; if "$@"; then ok "$name"; else fail "$name"; fi; }
 theme() { out=$(sh "$work/lcd4linux-theme" "$@" 2>&1); }
+mode() { stat -c %a "$1"; }
 said() { echo "$out" | grep -qF -- "$1"; }
 not() { ! "$@"; }
 
@@ -129,6 +130,12 @@ theme current
 check "a new port is not an edited theme" test "$out" = "Current theme: SimpleBlue"
 theme apply SimpleRed
 check "the port outlives the theme" test "$(port_of "$conf")" = usb:1-5
+sed -i 's/^    backlight 7/    backlight 2/' "$conf"
+theme port usb:1-6
+check "a new port keeps the backlight" grep -qx "    backlight 2" "$conf"
+theme apply SimpleBlue
+check "the backlight outlives the theme" grep -qx "    backlight 2" "$conf"
+theme port usb:1-5
 for bad in usb usb:1 usb:1-5x "usb:1-5'" usb10 usb:1-0 usb:1-256 'usb:1-5 '; do
     cp "$conf" "$work/before"
     theme port "$bad"
@@ -195,6 +202,56 @@ theme remove main
 check "the main display can't be removed" said "can't be removed"
 theme add front usb:1-6.2
 check "a removed display can be added again" test "$(port_of "$front")" = usb:1-6.2
+
+# Whoever runs it may have a umask of 0. lcd4linux runs the commands in a config
+# as root, so nobody else may write next to it.
+reset
+umask 0
+theme apply SimpleBlue
+theme port usb:1-5
+theme add front usb:1-6 SimpleRed
+umask 022
+check "without a umask, the folder of the displays is safe" test "$(mode "$etc/displays")" = 755
+check "and the folder of a display" test "$(mode "$etc/displays/front")" = 755
+check "and the marker of the first display" test "$(mode "$etc/.current-theme")" = 644
+check "and the marker of an added display" test "$(mode "$etc/displays/front/.current-theme")" = 644
+check "and the configs are private" test "$(mode "$conf") $(mode "$front")" = "600 600"
+reset
+umask 077
+theme apply SimpleBlue
+theme port usb:1-5
+theme add front usb:1-6 SimpleRed
+umask 022
+check "a strict umask gives the same modes" test "$(mode "$etc/displays") $(mode "$etc/displays/front") $(mode "$etc/displays/front/.current-theme")" = "755 755 644"
+
+# Upgrading the package repairs what older versions left behind, the folder of
+# a removed display included. This runs its postinst on the scratch folder.
+sed -e "s|/etc/lcd4linux|$etc|g" -e "s|/run/systemd/system|$work/no-systemd|g" "$repo/debian/lcd4linux-ax206.postinst" > "$work/postinst"
+upgrade() { out=$(sh "$work/postinst" configure 0.19.0-1 2>&1); }
+echo "secret" > "$work/outside"; chmod 666 "$work/outside"
+mkdir -p "$etc/displays/removed" "$etc/private"
+cp "$front" "$etc/displays/removed/lcd4linux.conf.bak.1"
+ln -s "$work/outside" "$etc/displays/removed/link"
+echo SimpleRed > "$etc/displays/front/.omv-theme"
+chmod 777 "$etc/displays" "$etc/displays/front" "$etc/displays/removed"
+chmod 666 "$etc/.current-theme" "$etc/displays/front/.current-theme" "$etc/displays/front/.omv-theme"
+chmod 700 "$etc/private"
+chmod 640 "$conf"
+cp -p "$conf" "$work/main"; cp -p "$front" "$work/front"
+upgrade
+check "the upgrade works" test -z "$out"
+check "it leaves nothing others can write to" test -z "$(find "$etc" ! -type l -perm /022)"
+check "folders become 755" test "$(mode "$etc/displays") $(mode "$etc/displays/front") $(mode "$etc/displays/removed")" = "755 755 755"
+check "markers become 644" test "$(mode "$etc/.current-theme") $(mode "$etc/displays/front/.current-theme") $(mode "$etc/displays/front/.omv-theme")" = "644 644 644"
+check "configs keep their contents" cmp "$conf" "$work/main"
+check "those of added displays too" cmp "$front" "$work/front"
+check "safe modes stay as they were" test "$(mode "$etc/private") $(mode "$conf") $(mode "$front")" = "700 640 600"
+check "nothing outside is changed through a link" test "$(mode "$work/outside")" = 666
+theme displays
+check "the displays are still there" said "usb:1-6"
+rm -rf "$etc"
+upgrade
+check "an upgrade without the folder works" test -z "$out"
 
 echo
 if [ $failed -gt 0 ]; then echo "$failed checks failed"; exit 1; fi

@@ -4,6 +4,7 @@ const $ = (id) => document.getElementById(id);
 
 const state = {
   editing: false,           // the server has a password set
+  mcp: false,               // the server lets MCP clients make themes
   password: sessionStorage.getItem("lcd4linux.password"),
   display: new URLSearchParams(location.search).get("display") || "main",
   displays: [],            // name and USB port of each display
@@ -97,6 +98,7 @@ async function refreshStatus() {
   if (asked !== state.display) return; // another display was chosen meanwhile
   showDisplays(status);
   state.editing = status.editing;
+  state.mcp = status.mcp;
   state.activeTheme = status.active.theme;
 
   $("version").textContent = status.version ? "v" + status.version.split("+")[0] : "";
@@ -118,6 +120,9 @@ async function refreshStatus() {
   $("noConfig").hidden = active.exists;
   $("activePreview").hidden = !active.exists;
   if (active.exists) refreshActivePreview();
+  showOrientation(status.orientation);
+  $("backlightRow").hidden = status.backlight === null;
+  if (status.backlight !== null) $("backlight").value = status.backlight;
 
   updateEditControls();
   markActiveTheme();
@@ -125,6 +130,32 @@ async function refreshStatus() {
 
 function refreshActivePreview() {
   $("activePreview").src = apiUrl(`/active/preview.png?level=${level()}&t=${Date.now()}`);
+}
+
+const ORIENTATIONS = ["Landscape", "Portrait", "Landscape, upside down", "Portrait, upside down"];
+
+/** Offers the two ways up that fit the theme; it is drawn for one shape. */
+function showOrientation(orientation) {
+  $("orientationRow").hidden = orientation === null;
+  if (orientation === null) return;
+  const picker = $("orientation");
+  const fitting = [orientation % 2, orientation % 2 + 2];
+  if (fitting.join() !== [...picker.options].map((o) => o.value).join())
+    picker.replaceChildren(...fitting.map((value) => new Option(ORIENTATIONS[value], value)));
+  picker.value = orientation;
+}
+
+/** Changes one setting of the display, named like its picker, and restarts it. */
+async function setSetting(name, label) {
+  try {
+    // Saving the open text afterwards would undo this.
+    if (!$("editor").hidden) throw new Error("Save or cancel your changes to the text first.");
+    const result = await api("/active/" + name, { method: "PUT", body: { [name]: Number($(name).value) } });
+    say(`${label} changed. ${result.restart.message}` + (result.backup ? ` Previous config saved as ${result.backup}.` : ""),
+        !result.restart.ok);
+  } finally {
+    await refreshStatus(); // shows what the config has, also when it wasn't changed
+  }
 }
 
 function updateEditControls() {
@@ -336,8 +367,25 @@ async function signIn(event) {
 }
 
 // ---------------------------------------------------------------------------
+// Making themes with AI agents
+// ---------------------------------------------------------------------------
+
+function openAgents() {
+  const address = new URL("mcp", location.href).href;
+  $("agentsAddress").textContent = address;
+  $("agentsCommand").textContent =
+    `claude mcp add --scope user --transport http lcd4linux-themes ${address} --header "Authorization: Bearer <password>"`;
+  $("agentsOn").hidden = !(state.mcp && state.editing);
+  $("agentsOff").hidden = state.mcp;
+  $("agentsPassword").hidden = state.editing;
+  $("agentsDialog").showModal();
+}
+
+// ---------------------------------------------------------------------------
 
 function wire() {
+  $("openAgents").addEventListener("click", openAgents);
+  $("closeAgents").addEventListener("click", () => $("agentsDialog").close());
   $("signIn").addEventListener("click", openSignIn);
   $("signInForm").addEventListener("submit", signIn);
   $("cancelSignIn").addEventListener("click", () => $("signInDialog").close());
@@ -349,6 +397,8 @@ function wire() {
   $("addForm").addEventListener("submit", addDisplay);
   $("cancelAdd").addEventListener("click", () => $("addDialog").close());
   $("removeDisplay").addEventListener("click", () => attempt(removeDisplay));
+  $("orientation").addEventListener("change", () => attempt(() => setSetting("orientation", "Orientation")));
+  $("backlight").addEventListener("change", () => attempt(() => setSetting("backlight", "Backlight")));
   $("restart").addEventListener("click", () => attempt(restartDaemon));
   $("editConfig").addEventListener("click", () => attempt(openEditor));
   $("save").addEventListener("click", () => attempt(() => saveSource(true)));

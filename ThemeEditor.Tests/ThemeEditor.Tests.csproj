@@ -16,6 +16,9 @@
   <ItemGroup>
     <ProjectReference Include="..\ThemeEditor.Core\ThemeEditor.Core.csproj" />
     <ProjectReference Include="..\ThemeEditor\ThemeEditor.csproj" />
+    <ProjectReference Include="..\ThemeEditor.Mcp.Tools\ThemeEditor.Mcp.Tools.csproj" />
+    <!-- Only built: the tests start it as a program, from its own output folder. -->
+    <ProjectReference Include="..\ThemeEditor.Mcp\ThemeEditor.Mcp.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\ThemeEditor.Web\ThemeEditor.Web.csproj" />
   </ItemGroup>
 </Project>
