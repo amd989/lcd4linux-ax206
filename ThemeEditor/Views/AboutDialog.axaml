@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="ThemeEditor.Views.AboutDialog"
         Title="About"
-        Icon="/Assets/avalonia-logo.ico"
+        Icon="/Assets/icon.ico"
         Width="360" SizeToContent="Height"
         CanResize="False"
         WindowStartupLocation="CenterOwner"
@@ -10,7 +10,7 @@
         ShowInTaskbar="False">
 
     <StackPanel Margin="32,28" Spacing="10">
-        <TextBlock Text="LCD4Linux Theme Editor"
+        <TextBlock Text="AX206 Theme Editor"
                    FontSize="18" FontWeight="Bold"
                    Foreground="#D0D0E0"
                    HorizontalAlignment="Center" />
@@ -20,7 +20,7 @@
                    HorizontalAlignment="Center"
                    ToolTip.Tip="Release version, or the commit a development build came from" />
 
-        <TextBlock Text="A visual editor for LCD4Linux AX206 theme files."
+        <TextBlock Text="A visual editor for lcd4linux themes on AX206 picture frames and other displays."
                    FontSize="12" Foreground="#8888A0"
                    TextWrapping="Wrap"
                    HorizontalAlignment="Center"

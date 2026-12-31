@@ -237,6 +237,122 @@ jobs:
           name: themeeditor-${{ matrix.rid }}
           path: output/*
 
+  # The Microsoft Store bundle of the theme editor (pkg/store/README.md). Unsigned: Partner
+  # Center signs Store packages. The microsoft-store job below uploads it.
+  build-msix:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build the MSIX bundle
+        shell: pwsh
+        run: ./pkg/store/windows/build-msix.ps1 -Version "$($env:GITHUB_REF_NAME.TrimStart('v'))"
+
+      - name: Upload the MSIX bundle
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: store-msix
+          path: ThemeEditor/bin/msix/*.msixbundle
+          if-no-files-found: error
+          # Only the store job uses it, right away; it isn't attached to the release.
+          retention-days: 30
+
+  # The Mac App Store package of the theme editor, when the Apple signing secrets are set
+  # (pkg/store/README.md). The app-store job below uploads it.
+  build-mac-app-store:
+    runs-on: macos-26
+    outputs:
+      built: ${{ steps.secrets.outputs.ok }}
+    steps:
+      - name: Check the secrets
+        id: secrets
+        env:
+          APPLE_CERTIFICATES_P12: ${{ secrets.APPLE_CERTIFICATES_P12 }}
+          APPLE_CERTIFICATES_PASSWORD: ${{ secrets.APPLE_CERTIFICATES_PASSWORD }}
+          MAC_PROVISIONING_PROFILE: ${{ secrets.MAC_PROVISIONING_PROFILE }}
+        run: |
+          missing=()
+          for name in APPLE_CERTIFICATES_P12 APPLE_CERTIFICATES_PASSWORD MAC_PROVISIONING_PROFILE; do
+            if [ -z "${!name}" ]; then missing+=("$name"); fi
+          done
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::warning title=Mac App Store skipped::Not set: ${missing[*]}"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout
+        if: steps.secrets.outputs.ok == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Xcode
+        if: steps.secrets.outputs.ok == 'true'
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: latest-stable
+
+      - name: Set up .NET
+        if: steps.secrets.outputs.ok == 'true'
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 10.0.x
+
+      # A throwaway keychain with the Apple Distribution and Mac Installer Distribution certificates.
+      - name: Import the signing certificates
+        if: steps.secrets.outputs.ok == 'true'
+        env:
+          CERTIFICATES: ${{ secrets.APPLE_CERTIFICATES_P12 }}
+          CERTIFICATES_PASSWORD: ${{ secrets.APPLE_CERTIFICATES_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password="$(openssl rand -base64 24)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$CERTIFICATES" | base64 --decode > "$RUNNER_TEMP/certificates.p12"
+          security import "$RUNNER_TEMP/certificates.p12" -k "$keychain" -P "$CERTIFICATES_PASSWORD" -f pkcs12 -A
+          rm "$RUNNER_TEMP/certificates.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+
+      # publish.sh picks the profile by name, so pass it the name inside the file.
+      - name: Install the provisioning profile
+        if: steps.secrets.outputs.ok == 'true'
+        env:
+          PROFILE_BASE64: ${{ secrets.MAC_PROVISIONING_PROFILE }}
+        run: |
+          dir="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          mkdir -p "$dir"
+          printf '%s' "$PROFILE_BASE64" | base64 --decode > "$dir/mac.provisionprofile"
+          security cms -D -i "$dir/mac.provisionprofile" > "$RUNNER_TEMP/profile.plist"
+          echo "PROFILE=$(plutil -extract Name raw -o - "$RUNNER_TEMP/profile.plist")" >> "$GITHUB_ENV"
+
+      - name: Build the package
+        if: steps.secrets.outputs.ok == 'true'
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          DISPLAY_VERSION="${version%%-*}" pkg/store/macos/publish.sh
+
+      - name: Upload the package
+        if: steps.secrets.outputs.ok == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: store-mac
+          path: ThemeEditor/bin/macos/*.pkg
+          if-no-files-found: error
+          retention-days: 30
+
   build-freebsd:
     runs-on: [self-hosted, freebsd]
     timeout-minutes: 30
@@ -367,6 +483,133 @@ jobs:
             packages/ThemeEditor-*.tar.gz
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}
+
+  # Uploads the theme editor to the Microsoft Store and submits it for certification, after a
+  # reviewer approves the microsoft-store environment. Releases only, not pre-releases. Needs the
+  # MSSTORE_APP_ID variable (the Store ID) and the STORE_* secrets (pkg/store/README.md).
+  # Partner Center makes the new submission from the last published one (listing, screenshots
+  # and pricing carry over), and one still in certification blocks a new one.
+  microsoft-store:
+    needs: [build-msix, release]
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: windows-latest
+    environment:
+      name: microsoft-store
+      url: https://partner.microsoft.com/dashboard/products/${{ vars.MSSTORE_APP_ID }}/overview
+    permissions:
+      contents: read
+    env:
+      STORE_APP_ID: ${{ vars.MSSTORE_APP_ID }}
+    steps:
+      - name: Check the settings
+        id: settings
+        shell: pwsh
+        env:
+          STORE_TENANT_ID: ${{ secrets.STORE_TENANT_ID }}
+          STORE_SELLER_ID: ${{ secrets.STORE_SELLER_ID }}
+          STORE_CLIENT_ID: ${{ secrets.STORE_CLIENT_ID }}
+          STORE_CLIENT_SECRET: ${{ secrets.STORE_CLIENT_SECRET }}
+        run: |
+          $missing = @('STORE_APP_ID', 'STORE_TENANT_ID', 'STORE_SELLER_ID', 'STORE_CLIENT_ID', 'STORE_CLIENT_SECRET') |
+            Where-Object { -not [Environment]::GetEnvironmentVariable($_) }
+          if ($missing) {
+            "::warning title=Microsoft Store skipped::Not set: $($missing -join ', ') (STORE_APP_ID comes from the MSSTORE_APP_ID variable)"
+            "ok=false" >> $env:GITHUB_OUTPUT
+          } else {
+            "ok=true" >> $env:GITHUB_OUTPUT
+          }
+
+      - name: Download the MSIX bundle
+        if: steps.settings.outputs.ok == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: store-msix
+          path: msix
+
+      - name: Set up the Microsoft Store CLI
+        if: steps.settings.outputs.ok == 'true'
+        uses: microsoft/microsoft-store-apppublisher@cc9910a8d59f2eb55cbb83df0a3800cf3b5300e0 # v1.4
+        with:
+          version: v0.4.4
+
+      - name: Sign in to Partner Center
+        if: steps.settings.outputs.ok == 'true'
+        shell: pwsh
+        env:
+          STORE_TENANT_ID: ${{ secrets.STORE_TENANT_ID }}
+          STORE_SELLER_ID: ${{ secrets.STORE_SELLER_ID }}
+          STORE_CLIENT_ID: ${{ secrets.STORE_CLIENT_ID }}
+          STORE_CLIENT_SECRET: ${{ secrets.STORE_CLIENT_SECRET }}
+        run: |
+          msstore reconfigure --tenantId $env:STORE_TENANT_ID --sellerId $env:STORE_SELLER_ID `
+            --clientId $env:STORE_CLIENT_ID --clientSecret $env:STORE_CLIENT_SECRET
+          if ($LASTEXITCODE -ne 0) { throw "msstore reconfigure failed ($LASTEXITCODE)." }
+
+      # Without --noCommit this uploads the bundle and commits the submission, which submits it
+      # for certification. "What's new" is left as it was; edit it in Partner Center if needed.
+      - name: Upload and submit for certification
+        if: steps.settings.outputs.ok == 'true'
+        shell: pwsh
+        run: |
+          $bundle = Get-ChildItem msix -Filter *.msixbundle | Select-Object -First 1
+          if (-not $bundle) { throw "No .msixbundle in the store-msix artifact." }
+          msstore publish $bundle.FullName --appId $env:STORE_APP_ID --uploadTimeout 3600
+          if ($LASTEXITCODE -ne 0) { throw "msstore publish failed ($LASTEXITCODE)." }
+          msstore submission status $env:STORE_APP_ID
+          $url = "https://partner.microsoft.com/dashboard/products/$env:STORE_APP_ID/overview"
+          "### Microsoft Store`n`nSubmitted ${env:GITHUB_REF_NAME} for certification. Partner Center emails the result.`n`n[Open in Partner Center]($url)" >> $env:GITHUB_STEP_SUMMARY
+
+  # Uploads the theme editor to App Store Connect after a reviewer approves the app-store
+  # environment. Releases only. The build lands in TestFlight; submitting it for review stays
+  # manual in App Store Connect.
+  app-store:
+    needs: [build-mac-app-store, release]
+    if: ${{ needs.build-mac-app-store.outputs.built == 'true' && !contains(github.ref_name, '-') }}
+    runs-on: macos-26
+    environment: app-store
+    permissions:
+      contents: read
+    steps:
+      - name: Check the secrets
+        id: secrets
+        env:
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}
+        run: |
+          missing=()
+          for name in APP_STORE_CONNECT_KEY_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_KEY; do
+            if [ -z "${!name}" ]; then missing+=("$name"); fi
+          done
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::warning title=App Store upload skipped::Not set: ${missing[*]}"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download the package
+        if: steps.secrets.outputs.ok == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: store-mac
+          path: packages
+
+      - name: Upload to App Store Connect
+        if: steps.secrets.outputs.ok == 'true'
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}
+        run: |
+          mkdir -p ~/.appstoreconnect/private_keys
+          printf '%s\n' "$KEY" > ~/.appstoreconnect/private_keys/AuthKey_$KEY_ID.p8
+          for f in packages/*.pkg; do
+            xcrun altool --upload-app --type macos --file "$f" --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"
+          done
+          echo "### App Store Connect" >> "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"
+          echo "Uploaded ${GITHUB_REF_NAME}. It appears in TestFlight once processed; submit it for review in App Store Connect." >> "$GITHUB_STEP_SUMMARY"
 
   # Packages are published centrally by amd989/packages, which serves
   # packages.alejandro.md. This repository builds, attaches the artifacts to

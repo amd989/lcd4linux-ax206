@@ -271,6 +271,41 @@ jobs:
           echo "=== ThemeEditor ${{ matrix.rid }} publish successful ==="
           ls -la publish
 
+  # The store packages, unsigned: the MSIX bundle's layout and manifest checks, and the Mac app
+  # bundle signed ad hoc (publish.sh --sandbox-test), so a change that breaks either shows up
+  # here rather than on release day. See pkg/store/README.md.
+  build-store-packages:
+    name: build-store-packages (${{ matrix.store }})
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - store: microsoft
+            os: windows-latest
+          - store: mac-app-store
+            os: macos-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build the MSIX bundle
+        if: matrix.store == 'microsoft'
+        shell: pwsh
+        run: ./pkg/store/windows/build-msix.ps1 -Version 0.0.1 -Architectures x64
+
+      - name: Build the Mac app (signed ad hoc)
+        if: matrix.store == 'mac-app-store'
+        run: DISPLAY_VERSION=0.0.1 pkg/store/macos/publish.sh --sandbox-test
+
   build-omv-packages:
     # The web UI .deb (amd64 here; releases build every architecture) and the
     # openmediavault plugin, after checking the plugin's PHP, YAML, JSON and
