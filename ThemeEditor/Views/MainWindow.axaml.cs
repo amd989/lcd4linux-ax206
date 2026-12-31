@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
@@ -19,6 +20,15 @@ namespace ThemeEditor.Views
 
         private bool _closeConfirmed;
 
+        /// <summary>What the editor remembers between runs. App sets the loaded settings; tests get fresh ones that are never saved.</summary>
+        public EditorSettings Settings { get; set; } = new();
+
+        /// <summary>Where <see cref="Settings"/> are saved, or null to keep them in memory.</summary>
+        public string? SettingsPath { get; set; }
+
+        /// <summary>Folder access for the sandboxed Mac build; does nothing elsewhere.</summary>
+        public FolderAccess Folders { get; set; } = new(new EditorSettings(), null);
+
         public MainWindow()
         {
             InitializeComponent();
@@ -35,6 +45,8 @@ namespace ThemeEditor.Views
         // ------------------------------------------------------------------
 
         private async void Open_Click(object? sender, RoutedEventArgs e) => await OpenAsync();
+
+        private async void New_Click(object? sender, RoutedEventArgs e) => await NewFromSampleAsync();
 
         private async void Save_Click(object? sender, RoutedEventArgs e) => await SaveAsync(saveAs: false);
 
@@ -62,6 +74,7 @@ namespace ThemeEditor.Views
         public async Task OpenPathAsync(string path)
         {
             if (Vm == null) return;
+            await EnsureFolderAccessAsync(path);
             var error = Vm.Load(path);
             if (error != null) await Dialogs.ShowMessageAsync(this, "Open theme", error);
             else FitToWindow();
@@ -94,6 +107,105 @@ namespace ThemeEditor.Views
                 return false;
             }
             return true;
+        }
+
+        /// <summary>
+        /// Copies one of the bundled themes, with the fonts, into a folder the user picks and opens it.
+        /// </summary>
+        private async Task NewFromSampleAsync()
+        {
+            if (Vm == null) return;
+            var root = SampleLibrary.FindRoot(AppContext.BaseDirectory);
+            var samples = root == null ? Array.Empty<SampleTheme>() : SampleLibrary.List(root);
+            if (root == null || samples.Count == 0)
+            {
+                await Dialogs.ShowMessageAsync(this, "New from sample", "This build of the editor has no sample themes.");
+                return;
+            }
+            if (!await ConfirmDiscardAsync()) return;
+
+            var sample = await SamplesDialog.PickAsync(this, samples);
+            if (sample == null) return;
+
+            IStorageFolder? start = null;
+            if (Settings.SamplesFolder != null && Directory.Exists(Settings.SamplesFolder))
+                start = await StorageProvider.TryGetFolderFromPathAsync(Settings.SamplesFolder);
+            start ??= await StorageProvider.TryGetWellKnownFolderAsync(WellKnownFolder.Documents);
+
+            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = $"Choose where to keep {sample.Name}",
+                AllowMultiple = false,
+                SuggestedStartLocation = start,
+            });
+            var destination = folders.Count > 0 ? folders[0].TryGetLocalPath() : null;
+            if (destination == null) return;
+
+            bool replace = false;
+            var target = SampleLibrary.TargetFolder(sample, destination);
+            if (Directory.Exists(target))
+            {
+                var choice = await Dialogs.AskAsync(this, "New from sample",
+                    $"{target} already exists. Open it as it is, or replace it with a fresh copy of {sample.Name}?",
+                    "Open it", "Replace", "Cancel");
+                if (choice is not (0 or 1)) return;
+                replace = choice == 1;
+            }
+
+            string config;
+            try
+            {
+                config = SampleLibrary.CopyTo(sample, root, destination, replace);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                await Dialogs.ShowMessageAsync(this, "New from sample", $"Could not copy {sample.Name}: {ex.Message}");
+                return;
+            }
+
+            Settings.SamplesFolder = destination;
+            Folders.Remember(destination);
+            SaveSettings();
+            await OpenPathAsync(config);
+        }
+
+        /// <summary>
+        /// On the sandboxed Mac build, asks for the theme's folder when it can't be read yet, so
+        /// fonts, images and preview.png load and saving can use a temp file. Opening still goes
+        /// ahead without it: the theme shows, only without what it can't reach.
+        /// </summary>
+        private async Task EnsureFolderAccessAsync(string path)
+        {
+            var root = FolderAccess.SuggestedWorkspaceRoot(path);
+            if (!Folders.NeedsGrant(root)) return;
+
+            var choice = await Dialogs.AskAsync(this, "Allow access to the theme's folder",
+                $"macOS only lets the editor open the file you picked. To show the fonts and images {Path.GetFileName(path)} uses, " +
+                $"choose the folder that holds its themes and fonts folders (likely {root}). The editor remembers it.",
+                "Choose folder…", "Not now");
+            if (choice != 0) return;
+
+            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = "Allow access to the theme's folder",
+                AllowMultiple = false,
+                SuggestedStartLocation = await StorageProvider.TryGetFolderFromPathAsync(root),
+            });
+            var picked = folders.Count > 0 ? folders[0].TryGetLocalPath() : null;
+            if (picked == null) return;
+
+            if (!FolderAccess.Contains(picked, path))
+            {
+                await Dialogs.ShowMessageAsync(this, "Allow access to the theme's folder",
+                    $"{picked} doesn't hold {Path.GetFileName(path)}, so it opens without its fonts and images.");
+                return;
+            }
+            if (Folders.Remember(picked)) SaveSettings();
+        }
+
+        private void SaveSettings()
+        {
+            if (SettingsPath != null) Settings.Save(SettingsPath);
         }
 
         /// <summary>Asks what to do with unsaved changes. Returns false when the user cancels.</summary>
@@ -133,6 +245,7 @@ namespace ThemeEditor.Views
 
             if (ctrl && e.Key == Key.S) { e.Handled = true; await SaveAsync(saveAs: shift); return; }
             if (ctrl && e.Key == Key.O) { e.Handled = true; await OpenAsync(); return; }
+            if (ctrl && e.Key == Key.N) { e.Handled = true; await NewFromSampleAsync(); return; }
             if (ctrl && Vm.HasTheme)
             {
                 switch (e.Key)

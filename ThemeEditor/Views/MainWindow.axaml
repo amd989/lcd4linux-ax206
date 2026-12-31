@@ -8,7 +8,7 @@
         x:Class="ThemeEditor.Views.MainWindow"
         x:Name="Root"
         x:DataType="vm:MainWindowViewModel"
-        Icon="/Assets/avalonia-logo.ico"
+        Icon="/Assets/icon.ico"
         Title="{Binding Title}"
         Width="1400" Height="860" MinWidth="1000" MinHeight="600"
         Background="#1B1B1F">
@@ -194,6 +194,7 @@
         <Border DockPanel.Dock="Top" Background="#252530" BorderBrush="#3A3A48" BorderThickness="0,0,0,1" Padding="10,7">
             <DockPanel LastChildFill="False">
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="5">
+                    <Button Classes="toolbar" Content="New" Click="New_Click" ToolTip.Tip="Start from one of the bundled themes (Ctrl+N)" />
                     <Button Classes="toolbar primary" Content="Open" Click="Open_Click" ToolTip.Tip="Open a theme (Ctrl+O)" />
                     <Button Classes="toolbar" Content="Save" Click="Save_Click" IsEnabled="{Binding HasTheme}" ToolTip.Tip="Save (Ctrl+S)" />
                     <Button Classes="toolbar" Content="Save As" Click="SaveAs_Click" IsEnabled="{Binding HasTheme}" ToolTip.Tip="Save to a new file (Ctrl+Shift+S)" />

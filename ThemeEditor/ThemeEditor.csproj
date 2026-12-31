@@ -7,6 +7,10 @@
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <!-- Release builds pass -p:Version from the tag; anything else is a development build. -->
     <Version>0.0.0-dev</Version>
+    <ApplicationIcon>Assets\icon.ico</ApplicationIcon>
+    <Product>AX206 Theme Editor</Product>
+    <Authors>Alejandro Mora</Authors>
+    <Copyright>Copyright (c) 2026 Alejandro Mora</Copyright>
   </PropertyGroup>
 
   <ItemGroup>
@@ -32,5 +36,20 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ThemeEditor.Core\ThemeEditor.Core.csproj" />
+  </ItemGroup>
+
+  <!--
+    The repository's themes and fonts ship with the app as Samples/, for "New from sample"
+    (SampleLibrary). The store builds have nothing else to open, and App Review needs something.
+    Kept out of the single file so they stay plain files; the Mac bundle moves them to
+    Contents/Resources. The fonts' preview images are only for the README.
+  -->
+  <ItemGroup>
+    <None Include="..\themes\**\*" Exclude="..\themes\README.md"
+          Link="Samples\themes\%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <None Include="..\fonts\**\*" Exclude="..\fonts\**\*_preview.png"
+          Link="Samples\fonts\%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
 </Project>

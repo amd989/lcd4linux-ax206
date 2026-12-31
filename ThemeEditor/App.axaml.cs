@@ -4,6 +4,7 @@ using Avalonia.Data.Core.Plugins;
 using System.IO;
 using System.Linq;
 using Avalonia.Markup.Xaml;
+using ThemeEditor.Models;
 using ThemeEditor.ViewModels;
 using ThemeEditor.Views;
 
@@ -23,9 +24,17 @@ public partial class App : Application
             // Avoid duplicate validations from both Avalonia and the CommunityToolkit. 
             // More info: https://docs.avaloniaui.net/docs/guides/development-guides/data-validation#manage-validationplugins
             DisableAvaloniaDataAnnotationValidation();
+            var settings = EditorSettings.Load(EditorSettings.DefaultPath);
+            var folders = FolderAccess.ForThisApp(settings);
+            // The sandboxed Mac build gets back the folders the user granted on earlier runs.
+            if (folders.RestoreAll()) settings.Save(EditorSettings.DefaultPath);
+
             var window = new MainWindow
             {
                 DataContext = new MainWindowViewModel(),
+                Settings = settings,
+                SettingsPath = EditorSettings.DefaultPath,
+                Folders = folders,
             };
             desktop.MainWindow = window;
 
@@ -36,6 +45,12 @@ public partial class App : Application
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private async void About_Click(object? sender, System.EventArgs e)
+    {
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime { MainWindow: { } owner })
+            await new AboutDialog().ShowDialog(owner);
     }
 
     private void DisableAvaloniaDataAnnotationValidation()

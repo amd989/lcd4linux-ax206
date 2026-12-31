@@ -299,6 +299,8 @@ expression  precision(file::readline(F_PW, 3), 3) . ' kW '
 
 A visual theme editor is included in the [`ThemeEditor/`](ThemeEditor/) directory — a cross-platform desktop app (Avalonia UI, .NET 10) for opening, previewing, and editing lcd4linux theme config files. Supports drag-to-reposition, a color picker, undo/redo, and zoom.
 
+It is also published as **AX206 Theme Editor** in the Microsoft Store and the Mac App Store (Apple silicon), with the bundled themes behind **New** so you can start from one. [`pkg/store/`](pkg/store/README.md) has the store packaging and release steps, and [PRIVACY.md](PRIVACY.md) the privacy policy.
+
 See [AX206 Fork Features](https://github.com/amd989/lcd4linux-ax206/wiki/ax206_features#theme-editor) on the wiki for build instructions and usage.
 
 ## Web UI and Docker

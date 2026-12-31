@@ -158,6 +158,18 @@ namespace ThemeEditor.Models
             try
             {
                 File.WriteAllBytes(temp, bytes);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // No right to create files in the folder, only to write this one: the Mac App
+                // Store build's sandbox when only the file was granted, or a writable config in
+                // a folder owned by root. Writing in place is the only way left.
+                File.WriteAllBytes(target, bytes);
+                FilePath = filePath;
+                return;
+            }
+            try
+            {
                 if (!OperatingSystem.IsWindows() && File.Exists(target))
                     File.SetUnixFileMode(temp, File.GetUnixFileMode(target));
                 File.Move(temp, target, overwrite: true);

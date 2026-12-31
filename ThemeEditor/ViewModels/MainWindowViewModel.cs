@@ -169,7 +169,7 @@ namespace ThemeEditor.ViewModels
         [ObservableProperty] private string _pointerText = string.Empty;
 
         public string FileName => FilePath == null ? "Untitled" : Path.GetFileName(FilePath);
-        public string Title => HasTheme ? $"{FileName}{(IsDirty ? " *" : string.Empty)} - LCD4Linux Theme Editor" : "LCD4Linux Theme Editor";
+        public string Title => HasTheme ? $"{FileName}{(IsDirty ? " *" : string.Empty)} - AX206 Theme Editor" : "AX206 Theme Editor";
         public bool HasReference => ReferenceImage != null;
 
         partial void OnSampleLevelChanged(double value) => QueueRender();
