@@ -1,0 +1,76 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:ThemeEditor.ViewModels"
+        x:Class="ThemeEditor.Views.McpDialog"
+        x:DataType="vm:McpViewModel"
+        Title="Make themes with AI agents"
+        Icon="/Assets/avalonia-logo.ico"
+        Width="520" SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        Background="#1B1B1F"
+        ShowInTaskbar="False">
+
+    <Window.Styles>
+        <Style Selector="TextBlock">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="#A0A0B0" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style Selector="TextBlock.label">
+            <Setter Property="Foreground" Value="#D0D0E0" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,0,0,6" />
+        </Style>
+        <Style Selector="TextBox">
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+    </Window.Styles>
+
+    <StackPanel Margin="24,22" Spacing="16">
+        <TextBlock Text="Claude, or any other AI agent on this computer that supports MCP, can make themes and save them in your themes folder. It can't run the commands in a theme or put one on a display." />
+
+        <DockPanel>
+            <Button Name="Toggle" DockPanel.Dock="Right" Content="{Binding ButtonText}" Command="{Binding ToggleCommand}"
+                    MinWidth="96" HorizontalContentAlignment="Center" Background="#0D7377" Foreground="#FFFFFF" />
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Ellipse Width="9" Height="9" Fill="#6A6A7C" VerticalAlignment="Center" IsVisible="{Binding !IsOn}" />
+                <Ellipse Width="9" Height="9" Fill="#3DDC97" VerticalAlignment="Center" IsVisible="{Binding IsOn}" />
+                <TextBlock Name="Status" Text="{Binding StatusText}" Foreground="#D0D0E0" VerticalAlignment="Center" />
+            </StackPanel>
+        </DockPanel>
+
+        <TextBlock Name="ErrorText" Text="{Binding Error}" Foreground="#F07178"
+                   IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+        <Grid ColumnDefinitions="*,Auto,130" ColumnSpacing="8" IsEnabled="{Binding !IsOn}">
+            <StackPanel Grid.Column="0">
+                <TextBlock Classes="label" Text="Folder with themes and fonts" />
+                <TextBox Text="{Binding DataDir, Mode=OneWay}" IsReadOnly="True" Watermark="None chosen"
+                         ToolTip.Tip="{Binding DataDir}" />
+            </StackPanel>
+            <Button Grid.Column="1" Content="Choose…" Click="Choose_Click" VerticalAlignment="Bottom" />
+            <StackPanel Grid.Column="2">
+                <TextBlock Classes="label" Text="Port" />
+                <NumericUpDown Value="{Binding Port}" Minimum="1024" Maximum="65535" FormatString="0" FontSize="12" ParsingNumberStyle="None" />
+            </StackPanel>
+        </Grid>
+
+        <StackPanel IsVisible="{Binding IsOn}">
+            <TextBlock Classes="label" Text="To connect Claude Code, run this once in a terminal" />
+            <TextBox Name="CommandText" Text="{Binding Command, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
+                     FontFamily="Consolas,Menlo,monospace" />
+            <DockPanel Margin="0,8,0,0">
+                <Button Name="Copy" DockPanel.Dock="Right" Content="Copy" Click="Copy_Click" MinWidth="84" HorizontalContentAlignment="Center" />
+                <TextBlock Text="For another agent, add the address as an HTTP MCP server with the same Authorization header. It holds a token, so don't share it." VerticalAlignment="Center" />
+            </DockPanel>
+        </StackPanel>
+
+        <DockPanel>
+            <Button DockPanel.Dock="Right" Content="Close" Click="Close_Click" IsCancel="True" MinWidth="84" HorizontalContentAlignment="Center" />
+            <Button HorizontalAlignment="Left" Background="Transparent" BorderThickness="0" Padding="0" Cursor="Hand" Click="Help_Click">
+                <TextBlock Text="More about this" Foreground="#60C0C4" TextDecorations="Underline" />
+            </Button>
+        </DockPanel>
+    </StackPanel>
+</Window>

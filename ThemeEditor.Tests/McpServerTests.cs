@@ -5,6 +5,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Text;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Hosting;
@@ -12,6 +13,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using SkiaSharp;
+using ThemeEditor.Mcp;
 using ThemeEditor.Web;
 using Xunit;
 
@@ -193,6 +195,17 @@ namespace ThemeEditor.Tests
             using var web = Web(on: false);
             using var client = web.CreateClient();
             Assert.Equal(HttpStatusCode.NotFound, await List(client, Bearer(Password)));
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task TheWebPageKnowsWhetherItIsOn(bool on)
+        {
+            using var web = Web(on);
+            using var client = web.CreateClient();
+            var status = await client.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/status");
+            Assert.Equal(on, status.GetProperty("mcp").GetBoolean());
         }
 
         [Fact]

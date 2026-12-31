@@ -1,4 +1,5 @@
 using System.Text;
+using ThemeEditor.Mcp;
 using ThemeEditor.Models;
 using ThemeEditor.Rendering;
 
@@ -322,7 +323,7 @@ public static class EditorAuth
                 detail: "Set a password (ThemeEditor__Password) to apply themes, edit the config or restart lcd4linux.");
 
         var header = context.Request.Headers.Authorization.ToString();
-        return HasPassword(header, options.Password!) || (allowBearer && IsBearer(header, options.Password!))
+        return HasPassword(header, options.Password!) || (allowBearer && McpEndpoint.HasToken(header, options.Password!))
             ? null
             : Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Wrong or missing password");
     }
@@ -343,20 +344,6 @@ public static class EditorAuth
         }
 
         int colon = decoded.IndexOf(':');
-        return colon >= 0 && Same(decoded[(colon + 1)..], password);
-    }
-
-    internal static bool IsBearer(string header, string password)
-    {
-        const string scheme = "Bearer ";
-        return header.StartsWith(scheme, StringComparison.OrdinalIgnoreCase) && Same(header[scheme.Length..].Trim(), password);
-    }
-
-    private static bool Same(string text, string password)
-    {
-        // Compare hashes so the time taken doesn't depend on where the strings differ.
-        var given = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(text));
-        var expected = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(password));
-        return System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(given, expected);
+        return colon >= 0 && McpEndpoint.SameSecret(decoded[(colon + 1)..], password);
     }
 }

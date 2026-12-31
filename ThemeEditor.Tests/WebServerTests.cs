@@ -101,6 +101,7 @@ namespace ThemeEditor.Tests
 
             var status = await client.GetFromJsonAsync<JsonElement>("/api/status");
             Assert.False(status.GetProperty("editing").GetBoolean());
+            Assert.False(status.GetProperty("mcp").GetBoolean());
 
             using var apply = await client.PostAsJsonAsync("/api/active/apply", new { theme = "Cyberdeck" });
             Assert.Equal(HttpStatusCode.Forbidden, apply.StatusCode);

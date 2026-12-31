@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    The MCP tools that let Claude, or any MCP client, make themes: start one,
+    The MCP tools that let AI agents make themes: start one,
     add and arrange widgets, look at a preview and save it. Hosted by
     ThemeEditor.Mcp over stdio and, when turned on, by ThemeEditor.Web over HTTP.
   -->
