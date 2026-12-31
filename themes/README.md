@@ -1,6 +1,6 @@
 # Theme Gallery
 
-35+ ready-to-use themes for the AX206 3.5" USB display. Each folder contains a `.conf` file and a `preview.png`.
+Over 40 ready-to-use themes for the AX206 3.5" USB display. Each folder contains a `.conf` file and a `preview.png`.
 
 ## Applying a Theme
 
@@ -154,7 +154,7 @@ Specialized layouts for networking gear and router dashboards.
 
 One NAS dashboard for 7 drives and 3 NVMe drives, split over two portrait displays. Use NAS7Top with NAS7Bottom when they are stacked, or NAS7Left with NAS7Right when they are side by side. Edit `bay*_path`, `bay*_blk`, `nvme*_path`, `nvme*_blk`, `pool_path`, `iface` and `cpu_temp` in the configs for your system. Drive temperatures need the `drivetemp` kernel module. A drive whose mount folder doesn't exist shows `--`; if the folder exists but nothing is mounted there, you see the disk the folder is on.
 
-With a [second display](../README.md#more-than-one-display) called `front`:
+With a [second display](https://github.com/amd989/lcd4linux-ax206/wiki/multiple_displays#more-than-one-display) called `front`:
 
 ```bash
 sudo lcd4linux-theme apply NAS7Top

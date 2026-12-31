@@ -247,7 +247,7 @@ jobs:
         if: matrix.rid == 'linux-x64' || matrix.rid == 'win-x64'
         run: dotnet test ThemeEditor.Tests/ThemeEditor.Tests.csproj
 
-      # The tests above drive the debug build over stdio. This is the one the README tells people to use.
+      # The tests above drive the debug build over stdio. This is the one the wiki tells people to use.
       - name: Build the MCP server
         if: matrix.rid == 'linux-x64' || matrix.rid == 'win-x64'
         run: dotnet build ThemeEditor.Mcp/ThemeEditor.Mcp.csproj -c Release

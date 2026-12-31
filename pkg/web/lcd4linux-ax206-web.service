@@ -1,6 +1,6 @@
 [Unit]
 Description=Web UI for lcd4linux-ax206 themes
-Documentation=https://github.com/amd989/lcd4linux-ax206#web-ui-and-docker
+Documentation=https://github.com/amd989/lcd4linux-ax206/wiki/web_ui
 After=network.target
 
 [Service]
