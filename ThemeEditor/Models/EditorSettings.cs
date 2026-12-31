@@ -26,7 +26,7 @@ namespace ThemeEditor.Models
         public List<GrantedFolder> GrantedFolders { get; set; } = new();
 
         public static string DefaultPath => System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AX206 Theme Editor", "settings.json");
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "lcd4linux-theme-editor", "settings.json");
 
         /// <summary>Reads the settings; missing or unreadable settings give the defaults.</summary>
         public static EditorSettings Load(string path)

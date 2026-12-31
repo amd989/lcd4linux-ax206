@@ -4,7 +4,7 @@
         x:Class="ThemeEditor.Views.McpDialog"
         x:DataType="vm:McpViewModel"
         Title="Make themes with AI agents"
-        Icon="/Assets/avalonia-logo.ico"
+        Icon="/Assets/icon.ico"
         Width="520" SizeToContent="Height"
         CanResize="False"
         WindowStartupLocation="CenterOwner"

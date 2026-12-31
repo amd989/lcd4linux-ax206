@@ -12,5 +12,8 @@
 	<!-- Keeps those folders across runs (FolderAccess, security-scoped bookmarks). -->
 	<key>com.apple.security.files.bookmarks.app-scope</key>
 	<true/>
+	<!-- The AI agent (MCP) server listens on 127.0.0.1 when the user turns it on. -->
+	<key>com.apple.security.network.server</key>
+	<true/>
 </dict>
 </plist>

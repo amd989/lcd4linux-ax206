@@ -1,4 +1,4 @@
-using System.Diagnostics;
+using System;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
@@ -32,11 +32,9 @@ namespace ThemeEditor.Views
             Copy.Content = "Copied";
         }
 
-        private void Help_Click(object? sender, RoutedEventArgs e) => Process.Start(new ProcessStartInfo
-        {
-            FileName = "https://github.com/amd989/lcd4linux-ax206/wiki/themes_with_ai_agents",
-            UseShellExecute = true,
-        });
+        // Through Launcher rather than Process.Start, which the Mac App Store sandbox doesn't allow.
+        private async void Help_Click(object? sender, RoutedEventArgs e) =>
+            await Launcher.LaunchUriAsync(new Uri("https://github.com/amd989/lcd4linux-ax206/wiki/themes_with_ai_agents"));
 
         private void Close_Click(object? sender, RoutedEventArgs e) => Close();
     }

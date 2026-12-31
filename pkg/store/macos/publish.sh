@@ -146,6 +146,15 @@ fi
 xattr -cr "$app"   # App Store Connect refuses quarantined files (a downloaded profile is one)
 chmod -R u+rw,go+r "$app"
 
+# Some native libraries come universal (Avalonia's ships x86_64 + arm64). This build is for
+# Apple silicon only, so keep just the arm64 slice.
+for library in "$app/Contents/MacOS"/*.dylib; do
+  if [[ $(lipo -archs "$library") != "arm64" ]]; then
+    lipo "$library" -thin arm64 -output "$library.arm64"
+    mv "$library.arm64" "$library"
+  fi
+done
+
 echo "Signing"
 # The libraries first, then the app, whose signature seals them.
 for library in "$app/Contents/MacOS"/*.dylib; do

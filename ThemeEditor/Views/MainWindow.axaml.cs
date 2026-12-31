@@ -61,6 +61,11 @@ namespace ThemeEditor.Views
             if (Vm.Theme?.FilePath is { } path) Vm.Mcp.SuggestDataDir(path);
             await new McpDialog { DataContext = Vm.Mcp }.ShowDialog(this);
 
+            // In the Mac sandbox a folder chosen in the dialog is readable for this run only;
+            // keep it so the server can still use it after a restart.
+            if (Vm.Mcp.DataDir is { } dataDir && Folders.GrantedFolderFor(dataDir) == null
+                && FolderAccess.CanList(dataDir) && Folders.Remember(dataDir))
+                SaveSettings();
         }
 
         private async Task OpenAsync()
