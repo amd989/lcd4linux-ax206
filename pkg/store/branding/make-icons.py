@@ -13,7 +13,7 @@ editor's teal, on the dark background the editor uses.
 """
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parents[3]
 SS = 4  # supersampling for smooth edges
@@ -109,6 +109,27 @@ def main() -> None:
     # Taskbar and Start list sizes without the plate behind them.
     for size in (16, 24, 32, 48, 256):
         tile(size, size, 1.0).save(assets / f"Square44x44Logo.targetsize-{size}_altform-unplated.png")
+
+    store_art(icon_dir / "store-art")
+
+
+def store_art(out_dir: Path) -> None:
+    """Microsoft Store listing art: 1:1 box art and 9:16 poster art with the app's name."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    font = ROOT / "fonts" / "source-sans-3" / "SourceSans3-Semibold.ttf"
+
+    box = Image.new("RGBA", (2160, 2160), BACKGROUND + (255,))
+    box.alpha_composite(glyph(1600, with_tile=True), (280, 280))
+    box.convert("RGB").save(out_dir / "box-art-2160.png")
+
+    poster = Image.new("RGBA", (1440, 2160), BACKGROUND + (255,))
+    poster.alpha_composite(glyph(1200, with_tile=True), (120, 380))
+    draw = ImageDraw.Draw(poster)
+    title = ImageFont.truetype(str(font), 150)
+    for i, line in enumerate(("AX206", "Theme Editor")):
+        width = draw.textlength(line, font=title)
+        draw.text(((1440 - width) / 2, 1600 + i * 175), line, font=title, fill=(235, 235, 240))
+    poster.convert("RGB").save(out_dir / "poster-art-1440x2160.png")
 
 
 if __name__ == "__main__":
