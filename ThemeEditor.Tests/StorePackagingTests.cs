@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using ThemeEditor.Models;
 using Xunit;
@@ -42,6 +43,34 @@ namespace ThemeEditor.Tests
 
             Assert.Equal(samples, SampleLibrary.FindRoot(macOS));
             Assert.Null(SampleLibrary.FindRoot(_dir));
+        }
+
+        [Fact]
+        public void TheMacStoreSamplesAreOnlyThemesMadeForThisProject()
+        {
+            // publish.sh ships only these to the Mac App Store; the rest of themes/ are other
+            // people's GPL-3.0 designs (pkg/store/README.md, Notes).
+            var listed = File.ReadAllLines(Path.Combine(ConfigDocumentTests.RepoRoot, "pkg", "store", "macos", "samples.txt"))
+                .Select(line => line.Split('#')[0].Trim())
+                .Where(line => line.Length > 0)
+                .ToList();
+
+            Assert.NotEmpty(listed);
+            foreach (var theme in listed)
+            {
+                var dir = Path.Combine(ConfigDocumentTests.RepoRoot, "themes", theme);
+                Assert.True(Directory.Exists(dir), $"samples.txt lists {theme}, which is not in themes/");
+                // Themes with graphics from elsewhere credit them in Credits.md.
+                Assert.False(File.Exists(Path.Combine(dir, "Credits.md")), $"{theme} uses graphics from elsewhere");
+                foreach (var conf in Directory.GetFiles(dir, "*.conf"))
+                {
+                    var text = File.ReadAllText(conf);
+                    Assert.DoesNotContain("turing-smart-screen-python", text);
+                    // Its images are in its own folder, not borrowed from another theme.
+                    foreach (Match image in Regex.Matches(text, @"'themes/([^/']+)/"))
+                        Assert.Equal(theme, image.Groups[1].Value);
+                }
+            }
         }
 
         [Theory]
