@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Xml.Linq;
 using ThemeEditor.Models;
 using Xunit;
 
@@ -41,6 +42,31 @@ namespace ThemeEditor.Tests
 
             Assert.Equal(samples, SampleLibrary.FindRoot(macOS));
             Assert.Null(SampleLibrary.FindRoot(_dir));
+        }
+
+        [Theory]
+        // Avalonia's native layer reads NSUserDefaults.
+        [InlineData("NSPrivacyAccessedAPICategoryUserDefaults", "CA92.1")]
+        // stat, fstat, lstat, fstatat: the runtime and the editor reading modification times.
+        [InlineData("NSPrivacyAccessedAPICategoryFileTimestamp", "C617.1")]
+        // mach_absolute_time, in SkiaSharp and the runtime's timers.
+        [InlineData("NSPrivacyAccessedAPICategorySystemBootTime", "35F9.1")]
+        // statfs, fstatfs, in the runtime.
+        [InlineData("NSPrivacyAccessedAPICategoryDiskSpace", "E174.1")]
+        public void TheMacPrivacyManifestDeclaresTheApisTheBuildUses(string category, string reason)
+        {
+            // App Store Connect flags an upload that calls one of these without a reason (ITMS-91053).
+            var manifest = XDocument.Load(Path.Combine(ConfigDocumentTests.RepoRoot, "pkg", "store", "macos", "PrivacyInfo.xcprivacy"));
+            var declared = manifest.Descendants("key")
+                .Where(k => k.Value == "NSPrivacyAccessedAPIType")
+                .Select(k => k.Parent!)
+                .ToDictionary(
+                    entry => ((XElement)entry.Elements("key").First(k => k.Value == "NSPrivacyAccessedAPIType").NextNode!).Value,
+                    entry => ((XElement)entry.Elements("key").First(k => k.Value == "NSPrivacyAccessedAPITypeReasons").NextNode!)
+                        .Elements("string").Select(s => s.Value).ToList());
+
+            Assert.True(declared.ContainsKey(category), $"{category} is not declared");
+            Assert.Contains(reason, declared[category]);
         }
 
         [Fact]
