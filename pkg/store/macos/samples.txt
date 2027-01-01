@@ -1,0 +1,12 @@
+# Themes the Mac App Store build offers under New, one folder of themes/ per line.
+#
+# Only themes designed for this project go here. Most of themes/ are GPL-3.0 designs from
+# turing-smart-screen-python by other people, and Apple's terms have been held to conflict with
+# the GPL when its authors object (pkg/store/README.md, Notes). publish.sh removes every other
+# theme from the bundle; the Windows package and the releases keep them all.
+NAS
+NAS7Bottom
+NAS7Left
+NAS7Right
+NAS7Top
+OPNSense

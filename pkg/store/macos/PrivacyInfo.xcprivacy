@@ -33,6 +33,16 @@
 				<string>35F9.1</string>
 			</array>
 		</dict>
+		<!-- The .NET runtime calls statfs/fstatfs on the volume it writes to (file system type and
+		     free space), e.g. when saving a theme. -->
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryDiskSpace</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>E174.1</string>
+			</array>
+		</dict>
 	</array>
 	<!-- No tracking and no data collected: the app only edits files on this Mac. -->
 	<key>NSPrivacyTracking</key>

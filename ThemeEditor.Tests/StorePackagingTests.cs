@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using ThemeEditor.Models;
 using Xunit;
 
@@ -41,6 +43,59 @@ namespace ThemeEditor.Tests
 
             Assert.Equal(samples, SampleLibrary.FindRoot(macOS));
             Assert.Null(SampleLibrary.FindRoot(_dir));
+        }
+
+        [Fact]
+        public void TheMacStoreSamplesAreOnlyThemesMadeForThisProject()
+        {
+            // publish.sh ships only these to the Mac App Store; the rest of themes/ are other
+            // people's GPL-3.0 designs (pkg/store/README.md, Notes).
+            var listed = File.ReadAllLines(Path.Combine(ConfigDocumentTests.RepoRoot, "pkg", "store", "macos", "samples.txt"))
+                .Select(line => line.Split('#')[0].Trim())
+                .Where(line => line.Length > 0)
+                .ToList();
+
+            Assert.NotEmpty(listed);
+            foreach (var theme in listed)
+            {
+                var dir = Path.Combine(ConfigDocumentTests.RepoRoot, "themes", theme);
+                Assert.True(Directory.Exists(dir), $"samples.txt lists {theme}, which is not in themes/");
+                // Themes with graphics from elsewhere credit them in Credits.md.
+                Assert.False(File.Exists(Path.Combine(dir, "Credits.md")), $"{theme} uses graphics from elsewhere");
+                foreach (var conf in Directory.GetFiles(dir, "*.conf"))
+                {
+                    var text = File.ReadAllText(conf);
+                    Assert.DoesNotContain("turing-smart-screen-python", text);
+                    // Its images are in its own folder, not borrowed from another theme.
+                    foreach (Match image in Regex.Matches(text, @"'themes/([^/']+)/"))
+                        Assert.Equal(theme, image.Groups[1].Value);
+                }
+            }
+        }
+
+        [Theory]
+        // Avalonia's native layer reads NSUserDefaults.
+        [InlineData("NSPrivacyAccessedAPICategoryUserDefaults", "CA92.1")]
+        // stat, fstat, lstat, fstatat: the runtime and the editor reading modification times.
+        [InlineData("NSPrivacyAccessedAPICategoryFileTimestamp", "C617.1")]
+        // mach_absolute_time, in SkiaSharp and the runtime's timers.
+        [InlineData("NSPrivacyAccessedAPICategorySystemBootTime", "35F9.1")]
+        // statfs, fstatfs, in the runtime.
+        [InlineData("NSPrivacyAccessedAPICategoryDiskSpace", "E174.1")]
+        public void TheMacPrivacyManifestDeclaresTheApisTheBuildUses(string category, string reason)
+        {
+            // App Store Connect flags an upload that calls one of these without a reason (ITMS-91053).
+            var manifest = XDocument.Load(Path.Combine(ConfigDocumentTests.RepoRoot, "pkg", "store", "macos", "PrivacyInfo.xcprivacy"));
+            var declared = manifest.Descendants("key")
+                .Where(k => k.Value == "NSPrivacyAccessedAPIType")
+                .Select(k => k.Parent!)
+                .ToDictionary(
+                    entry => ((XElement)entry.Elements("key").First(k => k.Value == "NSPrivacyAccessedAPIType").NextNode!).Value,
+                    entry => ((XElement)entry.Elements("key").First(k => k.Value == "NSPrivacyAccessedAPITypeReasons").NextNode!)
+                        .Elements("string").Select(s => s.Value).ToList());
+
+            Assert.True(declared.ContainsKey(category), $"{category} is not declared");
+            Assert.Contains(reason, declared[category]);
         }
 
         [Fact]

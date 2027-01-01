@@ -17,7 +17,8 @@
 #
 # Layout: the editor is published as one single-file executable plus the native libraries it
 # loads (Avalonia, Skia, HarfBuzz), all in Contents/MacOS, which may only hold code. The bundled
-# themes and fonts go to Contents/Resources/Samples, where SampleLibrary looks for them.
+# fonts and the themes listed in samples.txt go to Contents/Resources/Samples, where
+# SampleLibrary looks for them.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -92,6 +93,29 @@ if [[ ! -d $stage/publish/Samples/themes ]]; then
   exit 1
 fi
 mv "$stage/publish/Samples" "$app/Contents/Resources/Samples"
+
+# Only the themes in samples.txt go to the Mac App Store: most of themes/ are other people's
+# GPL-3.0 designs (pkg/store/README.md, Notes). The fonts all stay; they are OFL or Apache.
+samples=$app/Contents/Resources/Samples/themes
+keep=" "
+while IFS= read -r line || [[ -n $line ]]; do
+  line=${line%%#*}
+  line=${line//[[:space:]]/}
+  [[ -z $line ]] && continue
+  if [[ ! -d $samples/$line ]]; then
+    echo "samples.txt lists $line, which is not in themes/." >&2
+    exit 1
+  fi
+  keep="$keep$line "
+done < "$here/samples.txt"
+if [[ $keep == " " ]]; then
+  echo "samples.txt lists no themes; New from sample would have nothing to offer." >&2
+  exit 1
+fi
+for dir in "$samples"/*/; do
+  theme=$(basename "$dir")
+  [[ $keep == *" $theme "* ]] || rm -rf "${dir:?}"
+done
 find "$stage/publish" -maxdepth 1 -type f -exec cp {} "$app/Contents/MacOS/" \;
 if [[ -n $(find "$stage/publish" -mindepth 1 -type d) ]]; then
   echo "Unexpected folders in the publish output:" >&2
